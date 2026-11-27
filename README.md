@@ -12,9 +12,16 @@ docker compose up
 
 Open **http://localhost:8080** in **Google Chrome** (desktop or Android) and allow the microphone.
 
-- No API keys and no environment variables are needed. Everything runs in the browser.
+- No API keys and no environment variables are needed.
+- Two containers start: `web` (nginx serving the app) and `tts` (a natural Hindi voice, see below).
 - Optional: `PORT=3000 docker compose up` to use another port.
-- Without Docker: serve the `app/` folder with any static server, e.g. `python3 -m http.server 8080 -d app`.
+- Without Docker: serve the `app/` folder with any static server, e.g. `python3 -m http.server 8080 -d app`. Everything works; the app then speaks with the device's own Hindi voice.
+
+### The voice
+
+Bas Bolo speaks with **Swara**, a natural neural Hindi voice (`hi-IN-SwaraNeural`), through the open-source [`edge-tts`](https://github.com/rany2/edge-tts) package. It uses Microsoft Edge's free read-aloud service, so no key is needed. The service lives in [app/api/tts.py](app/api/tts.py). It runs as the `tts` container under Docker and as a serverless function on Vercel.
+Every sentence is turned into Devanagari before it is spoken ([app/voice.js](app/voice.js)), because Hindi voices read Roman Hinglish like English. The screen keeps the Roman text.
+If the voice service can't be reached, the app falls back to the best Hindi voice on the device.
 
 > **Why Chrome?** Bas Bolo uses the browser's Web Speech API (`hi-IN`). Speech recognition works in Chrome and Edge, not Firefox.
 > **Why localhost or https?** Browsers only allow the microphone on secure pages. On a phone, open the deployed https link, not `http://192.168.x.x`.
@@ -36,7 +43,7 @@ Every step can be done by voice too ("haan", "daal do", "thaila kholo", "aage ch
 
 | Feature | How it works |
 |---|---|
-| Hindi voice in and out | `SpeechRecognition` hi-IN, `continuous: false`, `interimResults: true`, `maxAlternatives: 5`. Speech at rate 0.85. Never listens while speaking |
+| Hindi voice in and out | `SpeechRecognition` hi-IN, `continuous: false`, `interimResults: true`, `maxAlternatives: 5`. Speech: neural Swara voice at -12% speed (-24% for "Mujhe dikhao"), device voice as fallback. Never listens while speaking |
 | Hinglish + Devanagari | "dedh kilo aalu", "डेढ़ किलो आलू", "500 gram aloo", "do litre doodh", "double roti" |
 | Regional yes/no | haan, haa, ji, theek hai, *thik ba* / nahi, na, nai, *konya* |
 | Confirm before acting | Every item is read back; nothing is ever done on a guess |
@@ -67,7 +74,7 @@ Every step can be done by voice too ("haan", "daal do", "thaila kholo", "aage ch
 | Layer | Today (prototype) | Next |
 |---|---|---|
 | Speech-to-text | Chrome Web Speech API (Google, hi-IN) | Sarvam / Bhashini / AI4Bharat IndicConformer for dialects and offline use |
-| Text-to-speech | Browser `speechSynthesis` hi-IN voice | Natural Indic TTS (Sarvam Bulbul, AI4Bharat) |
+| Text-to-speech | Neural hi-IN Swara voice via `edge-tts` (free, unofficial Microsoft Edge read-aloud service); browser `speechSynthesis` as fallback | A licensed natural Indic TTS (Sarvam Bulbul, Azure, AI4Bharat) |
 | Understanding | Rule-based Hinglish matcher (`app/nlu.js`), no model needed | Small LLM for open-ended requests, rules kept for safety |
 | Prices | Mock data | Licensed price feeds / partner APIs |
 | Guiding inside real apps | Mock store and chat app | Android AccessibilityService overlay |
@@ -78,12 +85,14 @@ Every step can be done by voice too ("haan", "daal do", "thaila kholo", "aage ch
 app/            static web app (served by nginx)
   index.html    screens
   styles.css    design (large type, 64px targets, haldi highlight)
-  app.js        voice I/O, step-by-step guide, error handling
+  app.js        listening, step-by-step guide, error handling
+  voice.js      speaking: neural voice, Devanagari conversion, device fallback
   nlu.js        Hinglish / Devanagari understanding (pure functions)
+  api/tts.py    voice service (Vercel function / Docker "tts" container)
 tests/
   nlu.test.js   50 language checks:  node --test tests/*.test.js
   e2e.py        full flows in real Chrome with a scripted microphone
-docker-compose.yml, Dockerfile, nginx.conf
+docker-compose.yml, Dockerfile, tts.Dockerfile, nginx.conf
 ```
 
 ## Tests

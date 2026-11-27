@@ -35,7 +35,7 @@ Static web app, no backend, no API keys. nginx in Docker.
 
 ## Not verified yet / known risks
 1. ~~docker compose up~~ VERIFIED 28 Nov on Mac (Colima): container healthy, e2e 5/5 pass against it. Fixed: nginx IPv6 listen + healthcheck on 127.0.0.1, removed `types {}` override. Note: on the dev Mac, port 8080 is taken by another local Go server, so test with `PORT=8081 docker compose up`.
-2. Real mic + real Hindi TTS were never heard. Risk: the hi-IN voice may read Roman Hindi strangely. If so, add Devanagari speech strings and keep Roman text on screen.
+2. (28 Nov) UI redesigned (ivory/neel/haldi, SVG icons, no example list on home). Voice now = neural hi-IN Swara via edge-tts (`app/api/tts.py`: Vercel function + Docker `tts` container behind nginx `/api/tts`), all speech converted to Devanagari in `app/voice.js` (dictionary; e2e fails if a spoken word is missing). Device voice is the fallback. Still needs the user to listen and approve. Old note: Real mic + real Hindi TTS were never heard. Risk: the hi-IN voice may read Roman Hindi strangely. If so, add Devanagari speech strings and keep Roman text on screen.
 3. Mic needs localhost or https. A phone on `http://192.168.x.x` will be denied. Use a deployed https link (Netlify/Vercel static) for phone tests.
 4. Recognition only works in Chrome/Edge (not Firefox), and it needs internet (Google speech service).
 

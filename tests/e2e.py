@@ -12,6 +12,7 @@ os.makedirs(SHOTS, exist_ok=True)
 
 FAKE = r"""
 window.__spoken = [];
+window.BASBOLO_TTS = 'browser'; // no neural voice service in tests: use the (fake) device voice
 const synthFake = {
   speak(u) { window.__spoken.push(u.text); setTimeout(() => u.onend && u.onend(), 20); },
   cancel() {}, getVoices() { return [{ lang: 'hi-IN', name: 'Google हिन्दी' }]; }, onvoiceschanged: null,
@@ -47,7 +48,8 @@ with sync_playwright() as p:
     page.on('console', lambda m: m.type == 'error' and errors.append(m.text) if 'fonts' not in (m.location or {}).get('url','') and 'TUNNEL' not in m.text else None)
     page.goto(URL)
 
-    def last(): return page.evaluate('window.__spoken[window.__spoken.length-1] || ""')
+    # what Bas Bolo last said (Roman, as on screen); the voice itself gets the Devanagari version
+    def last(): return page.evaluate('window.__basbolo.S.lastSay || ""')
     def step(): return page.evaluate('window.__basbolo.S.step')
     def hear(*alts):
         page.wait_for_function('!!window.__activeRec', timeout=5000)
@@ -185,6 +187,10 @@ with sync_playwright() as p:
     check(page.evaluate('window.__basbolo.S.cart.length') == 1, 'double tap added once')
     print('JS errors:', errors or 'none')
     check(not errors, 'no JS errors')
+    missing = page.evaluate('window.__basbolo.missingWords()')
+    check(not missing, 'every spoken word has a Devanagari form: ' + str(missing))
+    spoken_latin = page.evaluate('window.__spoken.filter(t => /[A-Za-z]/.test(t))')
+    check(not spoken_latin, 'voice only gets Devanagari: ' + str(spoken_latin[:3]))
     b.close()
 
 print('\nFAILED:' if fails else '\nALL PASSED', len(fails) or '')

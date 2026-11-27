@@ -1,0 +1,152 @@
+// Bas Bolo — the voice.
+// 1) A warm neural Hindi voice (Swara) from /api/tts, when that service is reachable.
+// 2) Otherwise the device's own Hindi voice (best one available).
+// Either way the sentence is spoken in Devanagari: Hindi voices read Roman Hinglish like English,
+// which is what makes them sound robotic. The screen keeps the Roman text.
+
+const DICT = {
+  aadha: 'आधा', aaj: 'आज', aakar: 'आकर', aalu: 'आलू', aane: 'आने', aap: 'आप', aapka: 'आपका', aapki: 'आपकी',
+  aapke: 'आपके', aapko: 'आपको', aapne: 'आपने', aaram: 'आराम', aas: 'आस', aaya: 'आया', ab: 'अब', abhi: 'अभी',
+  address: 'एड्रेस', agarbatti: 'अगरबत्ती', agli: 'अगली', allow: 'अलाउ', android: 'एंड्रॉइड', apne: 'अपने',
+  app: 'ऐप', aur: 'और', awaaz: 'आवाज़', baar: 'बार', baat: 'बात', badhiya: 'बढ़िया', bahut: 'बहुत', bar: 'बार',
+  bas: 'बस', bataiye: 'बताइए', batata: 'बताता', beta: 'बेटा', beti: 'बेटी', bhej: 'भेज', bhejo: 'भेजो', bhi: 'भी',
+  bhugtaan: 'भुगतान', blinkit: 'ब्लिंकिट', boliye: 'बोलिए', bolo: 'बोलो', bread: 'ब्रेड', browser: 'ब्राउज़र',
+  button: 'बटन', call: 'कॉल', camera: 'कैमरा', cash: 'कैश', chahiye: 'चाहिए', chalta: 'चलता', chamakta: 'चमकता',
+  checkout: 'चेकआउट', cheez: 'चीज़', chrome: 'क्रोम', chun: 'चुन', chuniye: 'चुनिए', computer: 'कंप्यूटर',
+  daal: 'डाल', daaliye: 'डालिए', dabaiye: 'दबाइए', dabana: 'दबाना', dabaye: 'दबाए', dabba: 'डब्बा', dedh: 'डेढ़',
+  delivery: 'डिलीवरी', dhai: 'ढाई', dibba: 'डिब्बा', dijiye: 'दीजिए', dikhao: 'दिखाओ', dikhata: 'दिखाता',
+  diya: 'दिया', diye: 'दीये', do: 'दो', dobara: 'दोबारा', doodh: 'दूध', dukaan: 'दुकान', ek: 'एक', gaya: 'गया',
+  ghar: 'घर', google: 'गूगल', gram: 'ग्राम', haan: 'हाँ', hai: 'है', hain: 'हैं', ho: 'हो', hon: 'हों', hoon: 'हूँ',
+  hoti: 'होती', hua: 'हुआ', ijazat: 'इजाज़त', is: 'इस', itna: 'इतना', ja: 'जा', jab: 'जब', jaise: 'जैसे', ji: 'जी',
+  jis: 'जिस', jo: 'जो', ka: 'का', kabhi: 'कभी', kadam: 'कदम', kaha: 'कहा', kapoor: 'कपूर', kar: 'कर',
+  karne: 'करने', karni: 'करनी', karoon: 'करूँ', karta: 'करता', karte: 'करते', kaunsi: 'कौनसी', ke: 'के',
+  khatam: 'ख़त्म', khojiye: 'खोजिए', kholiye: 'खोलिए', kholna: 'खोलना', kholo: 'खोलो', kholoon: 'खोलूँ', khud: 'ख़ुद',
+  khul: 'खुल', ki: 'की', kijiye: 'कीजिए', kilo: 'किलो', kisi: 'किसी', kisse: 'किससे', kitna: 'कितना',
+  kitni: 'कितनी', ko: 'को', koi: 'कोई', koshish: 'कोशिश', kripya: 'कृपया', kuch: 'कुछ', kul: 'कुल', kya: 'क्या',
+  laakar: 'लाकर', laal: 'लाल', lag: 'लग', lagbhag: 'लगभग', li: 'ली', litre: 'लीटर', liye: 'लिए', local: 'लोकल',
+  maaf: 'माफ़', madad: 'मदद', main: 'मैं', mangaya: 'मँगाया', mangwana: 'मँगवाना', mangwane: 'मँगवाने', mat: 'मत',
+  meena: 'मीना', mein: 'में', mic: 'माइक', mil: 'मिल', mila: 'मिला', milaakar: 'मिलाकर',mili: 'मिली',
+  mujhe: 'मुझे', munh: 'मुँह', naam: 'नाम', nahi: 'नहीं', namaste: 'नमस्ते', neeche: 'नीचे', on: 'ऑन',
+  online: 'ऑनलाइन', order: 'ऑर्डर', otp: 'ओटीपी', paas: 'पास', paav: 'पाव', packet: 'पैकेट', paise: 'पैसे',
+  par: 'पर', pauna: 'पौना', peeche: 'पीछे', pehchaan: 'पहचान', phir: 'फिर', phone: 'फ़ोन', pichli: 'पिछली',
+  pin: 'पिन', plus: 'प्लस', poochna: 'पूछना', poochta: 'पूछता', poochunga: 'पूछूँगा', pota: 'पोता', pote: 'पोते',
+  purana: 'पुराना', pyaaz: 'प्याज़', raha: 'रहा', rahi: 'रही', raju: 'राजू', right: 'राइट', ruk: 'रुक',
+  rupaye: 'रुपये', saaman: 'सामान', saath: 'साथ', sab: 'सब', sabse: 'सबसे', sahi: 'सही', sakta: 'सकता',
+  samajh: 'समझ', sasta: 'सस्ता', sava: 'सवा', se: 'से', set: 'सेट', shabaash: 'शाबाश', shor: 'शोर', sirf: 'सिर्फ़',
+  store: 'स्टोर', sun: 'सुन', sunna: 'सुनना', suresh: 'सुरेश', tamatar: 'टमाटर', tasveer: 'तस्वीर',
+  tayyar: 'तैयार', tha: 'था', thaile: 'थैले', theek: 'ठीक', thoda: 'थोड़ा', to: 'तो', upar: 'ऊपर', upi: 'यूपीआई',
+  us: 'उस', use: 'यूज़', uska: 'उसका', uski: 'उसकी', video: 'वीडियो', wahan: 'वहाँ', wala: 'वाला', walon: 'वालों',
+  wahi: 'वही', wapas: 'वापस', whatsapp: 'व्हाट्सऐप', ya: 'या', yaad: 'याद', yahan: 'यहाँ', ye: 'ये', yeh: 'यह', zaroor: 'ज़रूर',
+  zepto: 'ज़ेप्टो',
+};
+
+export const missing = new Set(); // words with no Devanagari yet (checked by the e2e test)
+
+export function toDevanagari(text) {
+  return String(text)
+    .replace(/\(([^)]*)\)/g, ', $1,')
+    .replace(/['"“”]/g, '')
+    .replace(/[A-Za-z]+/g, (w) => {
+      const d = DICT[w.toLowerCase()];
+      if (!d) missing.add(w.toLowerCase());
+      return d || w;
+    })
+    .replace(/\s+,/g, ',').replace(/,\s*([.?!])/g, '$1').replace(/\s+/g, ' ').trim();
+}
+
+/* ---------- device voice (fallback) ---------- */
+const synth = window.speechSynthesis;
+let deviceVoice = null;
+function pickVoice() {
+  const hi = (synth ? synth.getVoices() : []).filter(v => /^hi/i.test(v.lang));
+  deviceVoice = hi.find(v => /natural|online|neural/i.test(v.name)) || hi.find(v => /google/i.test(v.name)) || hi[0] || null;
+}
+if (synth) { pickVoice(); synth.onvoiceschanged = pickVoice; }
+
+/* ---------- neural voice ---------- */
+const VOICE = 'swara';
+let neuralOff = window.BASBOLO_TTS === 'browser';
+let neuralFails = 0;
+const audio = new Audio();
+audio.preload = 'auto';
+const clips = new Map(); // key -> Promise<objectURL>
+
+const pct = (rate) => Math.round((rate - 1) * 80); // 0.85 -> -12%, 0.7 -> -24%
+const keyOf = (dev, rate) => `${pct(rate)}|${dev}`;
+
+function fetchClip(dev, rate) {
+  const key = keyOf(dev, rate);
+  if (clips.has(key)) return clips.get(key);
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 8000);
+  const p = fetch(`api/tts?v=${VOICE}&r=${pct(rate)}&t=${encodeURIComponent(dev)}`, { signal: ctl.signal })
+    .then(r => {
+      if (!r.ok || !(r.headers.get('content-type') || '').includes('audio')) throw new Error('tts ' + r.status);
+      return r.blob();
+    })
+    .then(b => URL.createObjectURL(b))
+    .finally(() => clearTimeout(timer));
+  p.catch(() => clips.delete(key));
+  clips.set(key, p);
+  return p;
+}
+
+// Warm up sentences we are about to need, so the first word plays without a wait.
+export function prefetch(texts, rate = 0.85) {
+  if (neuralOff) return;
+  for (const t of texts) fetchClip(toDevanagari(t), rate).catch(() => {});
+}
+
+// Must run inside a tap, so phones allow audio later on.
+export function unlock() {
+  try {
+    audio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+    audio.play().catch(() => {});
+  } catch { /* ignore */ }
+  if (synth) synth.cancel();
+}
+
+let token = 0;
+let finishCurrent = null;
+
+export function stop() {
+  token++;
+  audio.pause();
+  if (synth) synth.cancel();
+  if (finishCurrent) finishCurrent();
+}
+
+// Resolves when the sentence has been spoken (or stopped).
+export function speak(text, rate = 0.85) {
+  stop();
+  const my = ++token;
+  const dev = toDevanagari(text);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (done) return; done = true; if (finishCurrent === finish) finishCurrent = null; resolve(); };
+    finishCurrent = finish;
+    const useDevice = () => { if (my === token) speakDevice(dev, rate, finish); else finish(); };
+    if (neuralOff) return useDevice();
+    fetchClip(dev, rate).then((url) => {
+      if (my !== token) return finish();
+      audio.onended = finish;
+      audio.onerror = () => { neuralFail(); useDevice(); };
+      audio.src = url;
+      audio.play().then(() => { neuralFails = 0; }).catch(() => useDevice());
+    }).catch(() => { neuralFail(); useDevice(); });
+  });
+}
+function neuralFail() { if (++neuralFails >= 2) neuralOff = true; }
+
+function speakDevice(dev, rate, finish) {
+  if (!synth) return finish();
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(dev);
+  u.lang = 'hi-IN'; u.rate = rate; u.pitch = 1;
+  if (deviceVoice) u.voice = deviceVoice;
+  const t = setTimeout(finish, 1500 + (dev.length * 110) / rate); // Chrome sometimes never fires onend
+  u.onend = u.onerror = () => { clearTimeout(t); finish(); };
+  synth.speak(u);
+}
+
+export const isNeural = () => !neuralOff;

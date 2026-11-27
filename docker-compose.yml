@@ -4,4 +4,14 @@ services:
     image: bas-bolo:latest
     ports:
       - "${PORT:-8080}:80"
+    depends_on:
+      - tts
+    restart: unless-stopped
+
+  # natural Hindi voice; if it is down, the app uses the device's own voice
+  tts:
+    build:
+      context: .
+      dockerfile: tts.Dockerfile
+    image: bas-bolo-tts:latest
     restart: unless-stopped

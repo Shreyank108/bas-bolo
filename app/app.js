@@ -1,6 +1,7 @@
 // Bas Bolo — voice-first guide. Three rules:
 // 1) what we can do, we do  2) where we can't, we walk with you  3) where we shouldn't, we say so.
 import * as N from './nlu.js';
+import * as Voice from './voice.js';
 
 const $ = (s) => document.querySelector(s);
 const body = document.body;
@@ -21,13 +22,6 @@ const S = {
 
 /* ============ voice ============ */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const synth = window.speechSynthesis;
-let hiVoice = null;
-function pickVoice() {
-  const vs = synth ? synth.getVoices() : [];
-  hiVoice = vs.find(v => v.lang === 'hi-IN' && /google/i.test(v.name)) || vs.find(v => v.lang === 'hi-IN') || vs.find(v => /^hi/i.test(v.lang)) || null;
-}
-if (synth) { pickVoice(); synth.onvoiceschanged = pickVoice; }
 
 let rec = null;
 function stopListening() {
@@ -36,21 +30,11 @@ function stopListening() {
 }
 
 // Never listen while speaking.
-function speak(text, rate = 0.85) {
-  return new Promise(resolve => {
-    stopListening();
-    if (!synth) return resolve();
-    synth.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'hi-IN'; u.rate = rate;
-    if (hiVoice) u.voice = hiVoice;
-    let done = false;
-    const finish = () => { if (done) return; done = true; clearTimeout(t); body.classList.remove('speaking'); resolve(); };
-    u.onend = finish; u.onerror = finish;
-    const t = setTimeout(finish, 1500 + (text.length * 95) / rate); // Chrome sometimes never fires onend
-    body.classList.add('speaking');
-    synth.speak(u);
-  });
+async function speak(text, rate = 0.85) {
+  stopListening();
+  body.classList.add('speaking');
+  await Voice.speak(text, rate);
+  body.classList.remove('speaking');
 }
 
 function listenOnce() {
@@ -93,7 +77,7 @@ function bubble(text, who) {
   const lastUser = log.lastElementChild?.classList.contains('user') ? log.lastElementChild : null;
   [...log.children].forEach(c => { if (who === 'app' ? c !== lastUser : c.classList.contains('user')) c.remove(); });
   const b = document.createElement('div');
-  b.className = 'bubble ' + who; b.textContent = text;
+  b.className = 'bubble ' + who; b.textContent = who === 'app' ? cap(text) : text;
   log.append(b);
 }
 function showInterim(text) {
@@ -211,12 +195,13 @@ function outsideTap() {
   say('Koi baat nahi, yeh chamakta hua button dabaiye.');
 }
 
+const GREETING = 'Namaste ji! Main ghar ka saaman mangwane aur video call karne mein madad karta hoon. Bataiye, aaj kya chahiye?';
 const ex = (item) => ({ weight: "jaise 'ek kilo' ya 'aadha kilo'", volume: "jaise 'ek litre'", count: `jaise 'ek ${item.unit}' ya 'do ${item.unit}'`, grams: "jaise 'ek dibba'" }[item.kind]);
 
 const STEPS = {
   home: {
     view: 'home',
-    text: () => (S.greeted ? 'Aur kya madad karoon? Boliye.' : (S.greeted = true, 'Namaste ji! Aaj aapka kya plan hai?')),
+    text: () => (S.greeted ? 'Aur kya madad karoon? Boliye.' : (S.greeted = true, GREETING)),
     onSpeech: (u) => homeSpeech(u),
   },
   askItem: {
@@ -575,21 +560,26 @@ function endCall() {
 }
 
 /* ============ rendering ============ */
+// a soft colour behind each item picture
+const TINT = { tomato: '#FDE9E5', onion: '#F7E9F1', potato: '#F6EEDF', milk: '#E7F0FB', bread: '#FBEEDB', agarbatti: '#EEEAF8', diya: '#FFF3D4', kapoor: '#E6F3EF' };
+const tile = (it, cls = 'e', extra = '') => `<span class="${cls}" style="background:${TINT[it.id] || 'var(--surface-2)'}">${it.emoji}${extra}</span>`;
+const icon = (name) => `<svg class="ic"><use href="#i-${name}"/></svg>`;
+
 function renderQty() {
   const item = S.current.item;
-  $('#qtyItem').textContent = item.emoji;
+  $('#qtyItem').innerHTML = `${tile(item, 'tile')}<span>${cap(item.name)}</span>`;
   const opts = { weight: [0.25, 0.5, 1, 1.5, 2], volume: [0.5, 1, 2], count: [1, 2, 3, 4], grams: [1, 2, 3] }[item.kind];
   $('#qtyGrid').replaceChildren(...opts.map(q => {
     const b = document.createElement('button');
     b.className = 'pick'; b.dataset.qty = q;
-    b.innerHTML = `<span class="e">${item.emoji}${q >= 2 ? item.emoji : ''}</span>${N.qtyText(item, q)}`;
+    b.innerHTML = `${tile(item, 'e', q >= 2 ? item.emoji : '')}${N.qtyText(item, q)}`;
     return b;
   }));
 }
 function renderBasket(sel, lines, withPrice, storeIdx = S.store) {
   $(sel).replaceChildren(...lines.map(l => {
     const li = document.createElement('li');
-    li.innerHTML = `<span class="e">${l.item.emoji}</span><span>${N.lineText(l)}</span>${withPrice ? `<span class="p">${rupees(N.priceLine(l, storeIdx))}</span>` : ''}`;
+    li.innerHTML = `${tile(l.item)}<span>${N.lineText(l)}</span>${withPrice ? `<span class="p">${rupees(N.priceLine(l, storeIdx))}</span>` : ''}`;
     return li;
   }));
 }
@@ -597,7 +587,7 @@ function renderPictures() {
   $('#picGrid').replaceChildren(...N.ITEMS.map(it => {
     const b = document.createElement('button');
     b.className = 'pick'; b.dataset.item = it.id;
-    b.innerHTML = `<span class="e">${it.emoji}</span>${it.name}`;
+    b.innerHTML = `${tile(it)}${cap(it.name)}`;
     return b;
   }));
   $('#picsDone').hidden = !S.lines.length;
@@ -607,10 +597,10 @@ function renderPrices() {
   $('#priceList').replaceChildren(...totals.map(t => {
     const b = document.createElement('button');
     b.className = 'price' + (t === best ? ' best' : ''); b.dataset.store = t.index;
-    b.innerHTML = `<span>${t.store}</span>${t === best ? '<span class="tag">Sabse sasta</span>' : ''}<span class="amt">~${rupees(t.total)}</span>`;
+    b.innerHTML = `<span class="mono">${t.store[0]}</span><span class="nm">${t.store}${t === best ? '<span class="tag">Sabse sasta</span>' : ''}</span><span class="amt">~${rupees(t.total)}</span>`;
     return b;
   }));
-  $('#openBest').textContent = `✓ Haan, ${best.store} kholo`;
+  $('#openBest span').textContent = `Haan, ${best.store} kholo`;
 }
 function renderStore() {
   $('#shopName').textContent = storeName();
@@ -619,7 +609,7 @@ function renderStore() {
   $('#products').replaceChildren(...N.ITEMS.map(it => {
     const d = document.createElement('div');
     d.className = 'product'; d.dataset.item = it.id;
-    d.innerHTML = `<span class="e">${it.emoji}</span><span class="n">${it.name}</span><span class="u">${it.note || '1 ' + it.unit}</span><span class="pr">${rupees(it.prices[S.store])}</span>${inCart.has(it.id) ? '<span class="in">Thaile mein</span>' : ''}<button class="plus" id="plus-${it.id}" aria-label="${it.name} daalein">+</button>`;
+    d.innerHTML = `${tile(it)}<span class="info"><span class="n">${it.name}</span><span class="u">${it.note || '1 ' + it.unit}</span><span class="pr">${rupees(it.prices[S.store])}</span></span>${inCart.has(it.id) ? '<span class="in">Thaile mein</span>' : ''}<button class="plus" id="plus-${it.id}" aria-label="${it.name} daalein">${icon('plus')}</button>`;
     return d;
   }));
 }
@@ -640,11 +630,11 @@ async function fillSearch(item, animate) {
 function renderCart() {
   renderBasket('#cartList', S.cart, true);
   $('#cartShop').textContent = storeName();
-  $('#cartTotal').textContent = `Kul lagbhag ${rupees(cartTotal())}`;
+  $('#cartTotal').textContent = rupees(cartTotal());
 }
 function renderDone() {
   renderBasket('#doneList', S.cart, true);
-  $('#doneTitle').textContent = S.paidWith === 'online' ? 'Bhugtaan: Online (UPI)' : 'Bhugtaan: Cash on Delivery';
+  $('#doneTitle').textContent = `${storeName()} · ${S.paidWith === 'online' ? 'Online (UPI)' : 'Cash on Delivery'} · ${rupees(cartTotal())}`;
   const note = $('#doneLearn');
   note.hidden = S.learn.total === 0;
   note.textContent = `Is baar aapne ${S.learn.total} mein se ${S.learn.hits} button khud yaad se dabaye.`;
@@ -689,7 +679,7 @@ document.addEventListener('click', (e) => {
   interrupt();
   handle([b.dataset.say]);
 });
-function interrupt() { S.gen++; stopListening(); if (synth) synth.cancel(); S.paused = false; }
+function interrupt() { S.gen++; stopListening(); Voice.stop(); body.classList.remove('speaking'); S.paused = false; }
 
 $('#search').addEventListener('click', () => tapTarget('search', doSearch));
 $('#products').addEventListener('click', (e) => {
@@ -738,7 +728,14 @@ $('#kb').addEventListener('submit', (e) => {
   handle([v]);
 });
 
-$('#startBtn').addEventListener('click', () => go('home'));
+$('#startBtn').addEventListener('click', () => { Voice.unlock(); go('home'); });
+
+// Warm up the lines almost every visit needs, so the voice starts without a pause.
+Voice.prefetch([
+  GREETING, 'Ji zaroor. Kaunsi cheez aur kitni chahiye?', 'Aur kuch chahiye, ya bas itna?',
+  'Main sun raha hoon, aaram se boliye.', 'Aur kya madad karoon? Boliye.',
+  'Bhugtaan aap khud chuniye, Cash on Delivery ya Online. Main PIN ya OTP kabhi nahi poochunga.',
+]);
 
 // environment checks
 (() => {
@@ -749,4 +746,4 @@ $('#startBtn').addEventListener('click', () => go('home'));
 })();
 
 // for automated tests
-window.__basbolo = { S, handle, go };
+window.__basbolo = { S, handle, go, missingWords: () => [...Voice.missing] };
