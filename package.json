@@ -1,0 +1,9 @@
+{
+  "name": "bas-bolo",
+  "private": true,
+  "type": "module",
+  "description": "Voice-first Hindi helper that guides first-time app users. No dependencies.",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}

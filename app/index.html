@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1F2A6B">
+  <title>Bas Bolo — bas boliye, hum saath chalenge</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='46' fill='%231F2A6B'/><circle cx='50' cy='50' r='20' fill='%23F2B705'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Mukta:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-view="start">
+  <div id="app">
+    <header class="top">
+      <span class="brand"><span class="dot" aria-hidden="true"></span>Bas Bolo</span>
+      <span id="learnBadge" class="learn" hidden>Seekhne wala mode</span>
+      <button id="kbToggle" class="kb-toggle" aria-label="Likh kar test karein" title="Test ke liye likhiye">⌨</button>
+    </header>
+
+    <div id="log" class="log" aria-live="polite"></div>
+
+    <main id="stage">
+      <!-- start -->
+      <section class="view" id="view-start">
+        <div class="start">
+          <h1>Namaste ji 🙏</h1>
+          <p>Bas boliye. Padhna ya likhna nahi padega.</p>
+          <button id="startBtn" class="start-btn">Shuru karein</button>
+          <p id="supportNote" class="note" hidden></p>
+        </div>
+      </section>
+
+      <!-- home / talk -->
+      <section class="view" id="view-home">
+        <div class="home-hint">
+          <p>Jaise boliye:</p>
+          <ul>
+            <li>"Mujhe dedh kilo aalu chahiye"</li>
+            <li>"Wahi order dobara"</li>
+            <li>"Pote se video call karni hai"</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- quantity pictures -->
+      <section class="view" id="view-qty">
+        <div id="qtyItem" class="qty-item"></div>
+        <div id="qtyGrid" class="pick-grid"></div>
+      </section>
+
+      <!-- confirm -->
+      <section class="view" id="view-confirm">
+        <div class="confirm-card">
+          <div id="confirmEmoji" class="big-emoji"></div>
+          <div id="confirmText" class="confirm-text"></div>
+        </div>
+        <div class="yn">
+          <button class="yes" data-say="haan">✓ Haan</button>
+          <button class="no" data-say="nahi">✗ Nahi</button>
+        </div>
+      </section>
+
+      <!-- more? -->
+      <section class="view" id="view-more">
+        <ul id="basket" class="basket"></ul>
+        <div class="yn">
+          <button class="yes" data-say="bas itna">Bas itna</button>
+          <button class="plain" data-say="aur chahiye">＋ Aur cheez</button>
+        </div>
+      </section>
+
+      <!-- pictures fallback -->
+      <section class="view" id="view-pictures">
+        <div id="picGrid" class="pick-grid pics"></div>
+        <button id="picsDone" class="plain wide" data-say="bas itna" hidden>Bas itna, aage chalo</button>
+      </section>
+
+      <!-- price compare -->
+      <section class="view" id="view-prices">
+        <div id="priceList" class="prices"></div>
+        <div class="yn">
+          <button class="yes" id="openBest" data-say="haan">✓ Haan, kholo</button>
+          <button class="no" data-say="nahi">✗ Nahi</button>
+        </div>
+      </section>
+
+      <!-- mock store -->
+      <section class="view" id="view-store">
+        <div class="shop">
+          <div class="shop-bar">
+            <div class="shop-name"><span id="shopName">Zepto</span><small>Namuna dukaan · asli order nahi</small></div>
+            <button id="cartBtn" class="cart-btn" aria-label="Thaila">🛍️<span id="cartCount">0</span></button>
+          </div>
+          <button id="search" class="search" aria-label="Search">🔍 <span id="searchText">Yahan khojiye</span></button>
+          <div id="products" class="products"></div>
+        </div>
+      </section>
+
+      <!-- cart -->
+      <section class="view" id="view-cart">
+        <div class="shop">
+          <div class="shop-bar"><div class="shop-name"><span>Aapka thaila</span><small id="cartShop"></small></div></div>
+          <ul id="cartList" class="basket"></ul>
+          <div id="cartTotal" class="cart-total"></div>
+          <button id="checkoutBtn" class="yes wide">Checkout</button>
+          <button id="familyBtn" class="plain wide" data-say="beta ko bhejo">📲 Beta ko bhejo (WhatsApp)</button>
+        </div>
+      </section>
+
+      <!-- payment -->
+      <section class="view" id="view-payment">
+        <div class="shop">
+          <div class="shop-bar"><div class="shop-name"><span>Bhugtaan</span><small id="payTotal"></small></div></div>
+          <button id="payCash" class="pay">💵 Cash on Delivery<small>Saaman aane par paise dijiye</small></button>
+          <button id="payOnline" class="pay">📱 Online<small>Aap apne UPI app mein khud PIN daalenge</small></button>
+          <p class="lock">🔒 Bas Bolo kabhi PIN, OTP ya card number nahi poochta.</p>
+        </div>
+      </section>
+
+      <!-- done -->
+      <section class="view" id="view-done">
+        <div class="done">
+          <div class="big-emoji">✅</div>
+          <h2>Order ho gaya</h2>
+          <p id="doneTitle" class="paid"></p>
+          <ul id="doneList" class="basket"></ul>
+          <p id="doneLearn" class="learn-note" hidden></p>
+          <p class="tip">Agli baar bas boliye: <b>"wahi order dobara"</b></p>
+        </div>
+      </section>
+
+      <!-- video call guide (mock chat app) -->
+      <section class="view" id="view-vc-list">
+        <div class="chatapp">
+          <div class="chatapp-bar">Baat-Cheet <small>namuna app</small></div>
+          <div id="contacts"></div>
+        </div>
+      </section>
+      <section class="view" id="view-vc-chat">
+        <div class="chatapp">
+          <div class="chatapp-bar"><span id="vcName"></span><button id="vcCam" class="vc-icon" aria-label="Video call">📹</button></div>
+          <div class="chat-body"><div class="msg-in">Dadi, kab baat karogi? 😊</div></div>
+        </div>
+      </section>
+      <section class="view" id="view-vc-call">
+        <div class="calling">
+          <div class="avatar" id="vcAvatar"></div>
+          <div id="vcCalling" class="calling-text"></div>
+          <button id="vcEnd" class="end-call" aria-label="Call kaatein">📞</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="bottom">
+      <div id="status" class="status">Boliye dabaiye</div>
+      <div class="bottom-row">
+        <span></span>
+        <button id="mic" class="mic" aria-label="Boliye">
+          <span class="ring" aria-hidden="true"></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+          <span class="mic-label">Boliye</span>
+        </button>
+        <button id="showMe" class="show-me" aria-label="Mujhe dikhao"><span class="i">👆</span><span>Mujhe dikhao</span></button>
+      </div>
+      <form id="kb" class="kb" hidden>
+        <input id="kbInput" autocomplete="off" placeholder="Test: jo bolna hai wo likhiye" aria-label="Test input">
+        <button>Bhejo</button>
+      </form>
+    </footer>
+
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
