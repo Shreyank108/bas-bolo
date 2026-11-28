@@ -38,6 +38,28 @@ const DICT = {
   us: 'उस', use: 'यूज़', uska: 'उसका', uski: 'उसकी', video: 'वीडियो', wahan: 'वहाँ', wala: 'वाला', walon: 'वालों',
   wahi: 'वही', wapas: 'वापस', whatsapp: 'व्हाट्सऐप', ya: 'या', yaad: 'याद', yahan: 'यहाँ', ye: 'ये', yeh: 'यह', zaroor: 'ज़रूर',
   zepto: 'ज़ेप्टो',
+  // shopping conversation + guide
+  aa: 'आ', aage: 'आगे', aakhri: 'आख़िरी', aasaani: 'आसानी', aati: 'आती', accha: 'अच्छा', achha: 'अच्छा', achhi: 'अच्छी',
+  alag: 'अलग', andar: 'अंदर', apps: 'ऐप्स', available: 'अवेलेबल', bacha: 'बचा', badh: 'बढ़', badhein: 'बढ़ें',
+  behtar: 'बेहतर', bilkul: 'बिल्कुल', bolkar: 'बोलकर', bolne: 'बोलने', budget: 'बजट', by: 'बाय', cart: 'कार्ट',
+  chai: 'चाय', chalu: 'चालू', chikna: 'चिकना', company: 'कंपनी', copies: 'कॉपियाँ', copy: 'कॉपी', daalein: 'डालें',
+  daam: 'दाम', dabaa: 'दबा', dabaakar: 'दबाकर', dein: 'दें', dekh: 'देख', dekhein: 'देखें', dekhiye: 'देखिए',
+  dekhoon: 'देखूँ', dene: 'देने', deta: 'देता', dete: 'देते', dheema: 'धीमा', dhoondh: 'ढूँढ', dikh: 'दिख',
+  dikha: 'दिखा', dikhega: 'दिखेगा', dikhne: 'दिखने', dono: 'दोनों', doosre: 'दूसरे', failti: 'फैलती', gaadha: 'गाढ़ा',
+  gaye: 'गए', gayi: 'गई', gola: 'गोला', gole: 'गोले', halke: 'हल्के', halki: 'हल्की', hi: 'ही', humare: 'हमारे',
+  inmein: 'इनमें', internet: 'इंटरनेट', ise: 'इसे', iske: 'इसके', jaane: 'जाने', jaate: 'जाते', jaldi: 'जल्दी',
+  jud: 'जुड़', kaagaz: 'काग़ज़', kahun: 'कहूँ', kaun: 'कौन', kholta: 'खोलता', kitne: 'कितने', lagta: 'लगता', le: 'ले',
+  lijiye: 'लीजिए', likh: 'लिख', likhawat: 'लिखावट', likhta: 'लिखता', log: 'लोग', maine: 'मैंने', meri: 'मेरी',
+  minute: 'मिनट', mota: 'मोटा', mudte: 'मुड़ते', nateeje: 'नतीजे', notebook: 'नोटबुक', paaya: 'पाया', pack: 'पैक',
+  page: 'पेज', pahunch: 'पहुँच', patla: 'पतला', patti: 'पत्ती', peela: 'पीला', peele: 'पीले', pehla: 'पहला',
+  pehle: 'पहले', pen: 'पेन', poochhiye: 'पूछिए', poochhna: 'पूछना', quality: 'क्वालिटी', rahe: 'रहे', rahunga: 'रहूँगा',
+  rang: 'रंग', roz: 'रोज़', sach: 'सच', sakte: 'सकते', salah: 'सलाह', sasti: 'सस्ती', screen: 'स्क्रीन', search: 'सर्च',
+  seva: 'सेवा', si: 'सी', spiral: 'स्पाइरल', star: 'स्टार', step: 'स्टेप', sundar: 'सुंदर', suniye: 'सुनिए',
+  swaad: 'स्वाद', syahi: 'स्याही', taaki: 'ताकि', tak: 'तक', tez: 'तेज़', thodi: 'थोड़ी', uske: 'उसके', wale: 'वाले',
+  wali: 'वाली', woh: 'वो', yahin: 'यहीं', zaroorat: 'ज़रूरत', zyada: 'ज़्यादा',
+  // made-up brands in the demo catalogue
+  assam: 'असम', bazaar: 'बाज़ार', chuski: 'चुस्की', gold: 'गोल्ड', kalam: 'कलम', lekhni: 'लेखनी', likho: 'लिखो',
+  rekha: 'रेखा', sahyadri: 'सह्याद्रि', saral: 'सरल', sulekh: 'सुलेख',
 };
 
 export const missing = new Set(); // words with no Devanagari yet (checked by the e2e test)

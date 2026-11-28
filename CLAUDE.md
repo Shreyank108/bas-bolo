@@ -24,14 +24,15 @@ Trust is the real product: never guess (always confirm), never rush, never ask f
 - Deployed link is optional (an https link is also needed for mic testing on a phone).
 - Rule: requirements, prompts to the AI coding tool, the README and the deck must be dictated with **Wispr Flow**. Only claim what we actually did.
 
-## Current state (already built and tested)
-Static web app, no backend, no API keys. nginx in Docker.
-- `app/index.html`, `app/styles.css`: screens and design (paper #EEF1F8, neel #1F2A6B, haldi #F2B705; fonts Baloo 2 + Mukta; 64px+ tap targets).
-- `app/app.js`: voice I/O (Web Speech API hi-IN, continuous false, interim true, maxAlternatives 5, TTS rate 0.85; never listens while speaking), step machine, highlights, error handling, learning mode, video-call guide.
-- `app/nlu.js`: pure-function Hinglish/Devanagari matcher (items, quantities like dedh/aadha/paav/500 gram, regional haan/nahi incl. "thik ba"/"konya", commands, fuzzy "Kya aapne X kaha?", blocklist before matching, out-of-scope, PIN/OTP).
-- `tests/nlu.test.js` (`npm test`), 14 groups passing. `tests/e2e.py`: Playwright + real Chrome with a fake scripted mic; 5 flows passing.
-- Features done: grocery flow (item → confirm → "aur kuch?" → price compare across Zepto/Blinkit/Local Store mock data → mock store → search auto-fill → plus → cart → checkout → payment stop: Cash on Delivery / Online, "Main PIN ya OTP kabhi nahi poochunga"), "Mujhe dikhao", "samajh nahi aaya/phir se batao" (rate 0.7), "ruko", "wapas", misheard → closest word, noise/silence messages, picture buttons after 2 fails or a network error, wrong-tap message, double-tap guard (1s), abuse/frustration handling, several items in one sentence, pause-merge ("dedh kilo" … "pyaaz"), every store step also doable by voice, "wahi order dobara" (localStorage), "beta ko bhejo" (wa.me link), learning mode from the 2nd order ("Yaad hai ab kya dabana hai?" + count of remembered taps), second task: video-call guide in a mock chat app.
-- ⌨ button (top right) = typed test input, for computers without a mic.
+## Current state (29 Nov: rebuilt around the user's own flow)
+Web app that looks and feels like an Android app (phone frame on desktop, full screen on phone, installable via manifest). nginx + a `tts` container in Docker. Deployed: https://bas-bolo-app.vercel.app (Vercel project root = `app`).
+- Flow (user's script): tap mic → "Namaste ji! Aaj main aapki kya seva kar sakta hoon?" → "notebook mangwaani thi" → "Kitne rupaye tak ki dekhoon?" → "50-60 rs ki" → searching animation → options in budget (Lekhni 100p ₹50, Sahyadri 200p ₹55; made-up brands) → "quality 100 page wale ki achhi hogi na?" → advice with reasons + side-by-side pictures → "50 wali book karni hai, kaise karein?" → opens mock "Bazaar" app, Bas Bolo shrinks to a floating bubble with captions → step: search → stuck ("samajh nahi") → overlay-permission dialog → "Mujhe dikhao" button → yellow spotlight ring → "ye wala na?" → "Haan haan, wahi!" → search typed for them → product → add → cart → checkout → STOP before payment (never pays, never asks PIN/OTP) → tap bubble to return.
+- `app/brain.js`: catalogue (notebook, pen, chai patti) + interpret(alts, stage) (want/budget/options/askQuality/choose/how/guide intents incl. stuck, show, confirmQ, did, doIt, back). `app/nlu.js`: shared normalize/yesNo/blocklist (old grocery matcher still inside, used only for helpers).
+- `app/app.js`: conversation stages, guide STEPS, spotlight + floating widget placement, permission flow. `say(text, {show})` speaks the full sentence but shows a short line.
+- `app/voice.js`: neural Swara voice via `/api/tts` + Roman→Devanagari dictionary; device voice fallback.
+- Tests: `node --test tests/*.test.js` (21 pass), `tests/e2e.py` 3 flows pass (also checks every spoken word has a Devanagari form).
+- Old grocery / video-call / learning-mode flows were removed (they are in git history, commit 40b8a61).
+- ⌨ button = typed test input, for computers without a mic.
 
 ## Not verified yet / known risks
 1. ~~docker compose up~~ VERIFIED 28 Nov on Mac (Colima): container healthy, e2e 5/5 pass against it. Fixed: nginx IPv6 listen + healthcheck on 127.0.0.1, removed `types {}` override. Note: on the dev Mac, port 8080 is taken by another local Go server, so test with `PORT=8081 docker compose up`.

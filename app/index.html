@@ -2,205 +2,191 @@
 <html lang="hi">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#F6F4EF">
-  <meta name="description" content="Bas Bolo — bas boliye. Hindi mein bolkar saaman mangwaiye aur video call kijiye. Har kadam par saath.">
+  <meta name="description" content="Bas Bolo — bas boliye. Hindi mein bolkar cheezein dhoondhiye, salah lijiye, aur har app mein kadam-kadam par madad paiye.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Bas Bolo — bas boliye, hum saath chalenge</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='28' fill='%231F2A6B'/><circle cx='50' cy='50' r='16' fill='%23F2B705'/></svg>">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body data-view="start">
-  <!-- icon set -->
+<body data-mode="assistant">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
-      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
-      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
-      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor" stroke="none"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
       <symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18M16 10a4 4 0 0 1-8 0"/></symbol>
       <symbol id="i-hand" viewBox="0 0 24 24"><path d="M18 11V9a2 2 0 0 0-4 0M14 10V8a2 2 0 0 0-4 0v2M10 10V4a2 2 0 0 0-4 0v10"/><path d="M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.3l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/></symbol>
-      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
-      <symbol id="i-cash" viewBox="0 0 24 24"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></symbol>
-      <symbol id="i-phone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2.5"/><path d="M11 18h2"/></symbol>
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1Z"/><path d="m9 12 2 2 4-4"/></symbol>
-      <symbol id="i-video" viewBox="0 0 24 24"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 11"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
-      <symbol id="i-call" viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1Z"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12Z"/><circle cx="12" cy="9" r="2.5"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9Z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+      <symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 9h4l3 3v4h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></symbol>
       <symbol id="i-keyboard" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></symbol>
-      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
-      <symbol id="i-ear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
-      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 7v5l3 2"/></symbol>
       <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
-      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor" stroke="none"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+      <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol>
     </defs>
   </svg>
 
-  <div id="app">
-    <header class="top">
-      <span class="brand"><span class="mark" aria-hidden="true"></span>Bas Bolo</span>
-      <span id="learnBadge" class="learn" hidden>Seekhne wala mode</span>
-      <button id="kbToggle" class="kb-toggle" aria-label="Likh kar test karein" title="Test ke liye likhiye"><svg class="ic"><use href="#i-keyboard"/></svg></button>
-    </header>
+  <div class="backdrop">
+    <aside class="side">
+      <div class="side-brand"><span class="mark"></span>Bas Bolo</div>
+      <h2>Technology jo logon ke hisaab se chale.</h2>
+      <p>Bas boliye. Bas Bolo cheez dhoondhta hai, salah deta hai, aur kisi bhi app mein har button tak haath pakad kar le jaata hai.</p>
+      <ul>
+        <li><b>Jo hum kar sakte hain, karte hain</b> — dhoondhna, tulna, search bharna</li>
+        <li><b>Jahan nahi, saath chalte hain</b> — awaaz + peela gola sahi button par</li>
+        <li><b>Jahan nahi karna chahiye, saaf kehte hain</b> — PIN, OTP, payment kabhi nahi</li>
+      </ul>
+      <p class="side-fine">Prototype · Chrome mein mic ki ijazat dijiye · mic na ho to <b>⌨</b> se likhiye</p>
+    </aside>
 
-    <div id="log" class="log" aria-live="polite"></div>
+    <div id="phone" class="phone">
+      <div id="screen" class="screen">
+        <div class="statusbar"><span id="clock">9:41</span><span class="sb-ic"><i class="sig"></i><i class="wifi"></i><i class="bat"></i></span></div>
 
-    <main id="stage">
-      <!-- start -->
-      <section class="view" id="view-start">
-        <div class="start">
-          <div class="hero-mark" aria-hidden="true"><span></span></div>
-          <p class="eyebrow">Bas Bolo</p>
-          <h1>बस बोलिए।</h1>
-          <p class="lede">Padhna ya likhna nahi padega. Main har kadam par aapke saath chalunga.</p>
-          <ul class="promises">
-            <li><span class="pi"><svg class="ic"><use href="#i-ear"/></svg></span><span><b>Pehle poochhunga</b>Bina poochhe kuch nahi karunga</span></li>
-            <li><span class="pi"><svg class="ic"><use href="#i-clock"/></svg></span><span><b>Aaram se</b>Aapki raftaar se, koi jaldi nahi</span></li>
-            <li><span class="pi"><svg class="ic"><use href="#i-shield"/></svg></span><span><b>PIN ya OTP kabhi nahi</b>Paise aap khud dete hain</span></li>
-          </ul>
-          <button id="startBtn" class="start-btn">Shuru karein <svg class="ic"><use href="#i-arrow"/></svg></button>
-          <p class="fine">Google Chrome mein chalta hai · mic ki ijazat dijiye</p>
-          <p id="supportNote" class="note" hidden></p>
-        </div>
-      </section>
-
-      <!-- home / talk: nothing to read, just the question and the mic -->
-      <section class="view" id="view-home"></section>
-
-      <!-- quantity pictures -->
-      <section class="view" id="view-qty">
-        <div id="qtyItem" class="qty-item"></div>
-        <div id="qtyGrid" class="pick-grid"></div>
-      </section>
-
-      <!-- confirm -->
-      <section class="view" id="view-confirm">
-        <div class="confirm-card">
-          <div id="confirmEmoji" class="tile tile-xl"></div>
-          <div id="confirmText" class="confirm-text"></div>
-          <p class="confirm-q">Kya yeh sahi hai?</p>
-        </div>
-        <div class="yn">
-          <button class="no" data-say="nahi"><svg class="ic"><use href="#i-x"/></svg>Nahi</button>
-          <button class="yes" data-say="haan"><svg class="ic"><use href="#i-check"/></svg>Haan</button>
-        </div>
-      </section>
-
-      <!-- more? -->
-      <section class="view" id="view-more">
-        <p class="section-label">Aapki list</p>
-        <ul id="basket" class="basket"></ul>
-        <div class="yn">
-          <button class="plain" data-say="aur chahiye"><svg class="ic"><use href="#i-plus"/></svg>Aur cheez</button>
-          <button class="yes" data-say="bas itna"><svg class="ic"><use href="#i-check"/></svg>Bas itna</button>
-        </div>
-      </section>
-
-      <!-- pictures fallback -->
-      <section class="view" id="view-pictures">
-        <div id="picGrid" class="pick-grid pics"></div>
-        <button id="picsDone" class="yes wide" data-say="bas itna" hidden><svg class="ic"><use href="#i-check"/></svg>Bas itna, aage chalo</button>
-      </section>
-
-      <!-- price compare -->
-      <section class="view" id="view-prices">
-        <p class="section-label">Daam ki tulna</p>
-        <div id="priceList" class="prices"></div>
-        <div class="yn">
-          <button class="no" data-say="nahi"><svg class="ic"><use href="#i-x"/></svg>Nahi</button>
-          <button class="yes" id="openBest" data-say="haan"><svg class="ic"><use href="#i-check"/></svg><span>Haan, kholo</span></button>
-        </div>
-      </section>
-
-      <!-- mock store -->
-      <section class="view" id="view-store">
-        <div class="shop">
-          <div class="shop-bar">
-            <div class="shop-name"><span id="shopName">Zepto</span><small>Namuna dukaan · asli order nahi</small></div>
-            <button id="cartBtn" class="cart-btn" aria-label="Thaila"><svg class="ic"><use href="#i-bag"/></svg><span id="cartCount">0</span></button>
+        <!-- ================= Bas Bolo (the assistant app) ================= -->
+        <section id="assistant" class="assistant">
+          <header class="as-top">
+            <span class="brand"><span class="mark"></span>Bas Bolo</span>
+            <button id="kbToggle" class="icon-btn" aria-label="Likh kar test karein" title="Mic na ho to likhiye"><svg class="ic"><use href="#i-keyboard"/></svg></button>
+          </header>
+          <div class="convo">
+            <p id="heard" class="heard" hidden></p>
+            <p id="said" class="said"></p>
           </div>
-          <button id="search" class="search" aria-label="Search"><svg class="ic"><use href="#i-search"/></svg><span id="searchText">Yahan khojiye</span></button>
-          <div id="products" class="products"></div>
-        </div>
-      </section>
+          <div id="panel" class="panel"></div>
+          <div class="as-dock">
+            <p id="status" class="status"></p>
+            <button id="orb" class="orb" aria-label="Boliye">
+              <span class="halo"></span><span class="ripple"></span><span class="ripple r2"></span>
+              <span class="core">
+                <svg class="mic-ic" viewBox="0 0 24 24"><use href="#i-mic"/></svg>
+                <span class="eq"><i></i><i></i><i></i><i></i><i></i></span>
+                <span class="spin"></span>
+              </span>
+            </button>
+            <p class="trust"><svg class="ic"><use href="#i-shield"/></svg>Bas Bolo kabhi PIN ya OTP nahi maangta</p>
+          </div>
+        </section>
 
-      <!-- cart -->
-      <section class="view" id="view-cart">
-        <div class="shop">
-          <div class="shop-bar"><div class="shop-name"><span>Aapka thaila</span><small id="cartShop"></small></div></div>
-          <ul id="cartList" class="basket flat"></ul>
-          <div class="total-row"><span>Kul (lagbhag)</span><span id="cartTotal" class="cart-total"></span></div>
-          <button id="checkoutBtn" class="yes wide">Checkout <svg class="ic"><use href="#i-arrow"/></svg></button>
-          <button id="familyBtn" class="plain wide" data-say="beta ko bhejo"><svg class="ic"><use href="#i-chat"/></svg>Beta ko bhejo (WhatsApp)</button>
-        </div>
-      </section>
+        <!-- ================= Bazaar (a made-up shopping app, for the demo) ================= -->
+        <section id="bazaar" class="bazaar" aria-hidden="true">
+          <div class="bz-view" id="bz-home">
+            <div class="bz-head">
+              <div class="bz-row"><span class="bz-logo">bazaar<i>.</i></span><span class="bz-loc"><svg class="ic"><use href="#i-pin"/></svg>Ghar · 110001</span></div>
+              <button id="bzSearch" class="bz-search"><svg class="ic"><use href="#i-search"/></svg><span>Kya dhoondh rahe hain?</span></button>
+            </div>
+            <div class="bz-scroll">
+              <div class="bz-banner"><div><small>PUSTAK MELA</small><b>Stationery par<br>20% tak chhoot</b></div><span class="bz-banner-art">📚</span></div>
+              <div class="bz-cats">
+                <span><i style="background:#E8EEFB">✏️</i>Stationery</span><span><i style="background:#FDEBD9">🍳</i>Rasoi</span>
+                <span><i style="background:#F4E6F1">👕</i>Kapde</span><span><i style="background:#E4F3EC">🪴</i>Ghar</span>
+              </div>
+              <h4 class="bz-h">Aapke liye</h4>
+              <div id="bzHomeGrid" class="bz-grid"></div>
+            </div>
+          </div>
 
-      <!-- payment -->
-      <section class="view" id="view-payment">
-        <div class="shop">
-          <div class="shop-bar"><div class="shop-name"><span>Bhugtaan</span><small id="payTotal"></small></div></div>
-          <button id="payCash" class="pay"><span class="pay-ic"><svg class="ic"><use href="#i-cash"/></svg></span><span>Cash on Delivery<small>Saaman aane par paise dijiye</small></span></button>
-          <button id="payOnline" class="pay"><span class="pay-ic"><svg class="ic"><use href="#i-phone"/></svg></span><span>Online (UPI)<small>PIN aap apne UPI app mein khud daalenge</small></span></button>
-          <p class="lock"><svg class="ic"><use href="#i-shield"/></svg>Bas Bolo kabhi PIN, OTP ya card number nahi poochta.</p>
-        </div>
-      </section>
+          <div class="bz-view" id="bz-search">
+            <div class="bz-head bz-head-row">
+              <button class="bz-back" data-bz-back aria-label="Peeche"><svg class="ic"><use href="#i-back"/></svg></button>
+              <div class="bz-query"><svg class="ic"><use href="#i-search"/></svg><span id="bzQuery"></span><i class="caret"></i></div>
+            </div>
+            <div class="bz-scroll">
+              <p id="bzCount" class="bz-count"></p>
+              <div id="bzResults" class="bz-results"></div>
+            </div>
+          </div>
 
-      <!-- done -->
-      <section class="view" id="view-done">
-        <div class="done">
-          <div class="done-badge"><svg class="ic"><use href="#i-check"/></svg></div>
-          <h2>Order ho gaya</h2>
-          <p id="doneTitle" class="paid"></p>
-          <ul id="doneList" class="basket flat"></ul>
-          <p id="doneLearn" class="learn-note" hidden></p>
-          <p class="tip">Agli baar bas boliye <b>“wahi order dobara”</b></p>
-        </div>
-      </section>
+          <div class="bz-view" id="bz-product">
+            <div class="bz-head bz-head-row bz-clear">
+              <button class="bz-back" data-bz-back aria-label="Peeche"><svg class="ic"><use href="#i-back"/></svg></button>
+              <span></span>
+              <button id="bzCartTop" class="bz-cart-ic" aria-label="Cart"><svg class="ic"><use href="#i-bag"/></svg><b id="bzCartBadge" hidden>1</b></button>
+            </div>
+            <div class="bz-scroll">
+              <div id="bzPImg" class="bz-pimg"></div>
+              <div id="bzPInfo" class="bz-pinfo"></div>
+            </div>
+            <div class="bz-buybar">
+              <button id="bzAdd" class="bz-btn">Cart mein daalein</button>
+              <button id="bzGoCart" class="bz-btn bz-go" hidden>Cart dekhein <span>→</span></button>
+            </div>
+          </div>
 
-      <!-- video call guide (mock chat app) -->
-      <section class="view" id="view-vc-list">
-        <div class="chatapp">
-          <div class="chatapp-bar"><span>Baat-Cheet</span><small>namuna app</small></div>
-          <div id="contacts"></div>
-        </div>
-      </section>
-      <section class="view" id="view-vc-chat">
-        <div class="chatapp">
-          <div class="chatapp-bar"><span id="vcName"></span><button id="vcCam" class="vc-icon" aria-label="Video call"><svg class="ic"><use href="#i-video"/></svg></button></div>
-          <div class="chat-body"><div class="msg-in">Dadi, kab baat karogi? 😊</div></div>
-        </div>
-      </section>
-      <section class="view" id="view-vc-call">
-        <div class="calling">
-          <div class="avatar" id="vcAvatar"></div>
-          <div id="vcCalling" class="calling-text"></div>
-          <button id="vcEnd" class="end-call" aria-label="Call kaatein"><svg class="ic"><use href="#i-call"/></svg></button>
-        </div>
-      </section>
-    </main>
+          <div class="bz-view" id="bz-cart">
+            <div class="bz-head bz-head-row">
+              <button class="bz-back" data-bz-back aria-label="Peeche"><svg class="ic"><use href="#i-back"/></svg></button>
+              <b class="bz-title">Mera Cart</b><span></span>
+            </div>
+            <div class="bz-scroll"><div id="bzCartBody"></div></div>
+            <div class="bz-buybar"><div class="bz-total"><small>Kul</small><b id="bzCartTotal"></b></div><button id="bzCheckout" class="bz-btn">Aage badhein</button></div>
+          </div>
 
-    <footer class="bottom">
-      <div id="status" class="status">Boliye dabaiye</div>
-      <div class="bottom-row">
-        <span></span>
-        <button id="mic" class="mic" aria-label="Boliye">
-          <span class="ring" aria-hidden="true"></span>
-          <span class="ring r2" aria-hidden="true"></span>
-          <svg class="mic-ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mic"/></svg>
-          <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-          <span class="mic-label">Boliye</span>
-        </button>
-        <button id="showMe" class="show-me" aria-label="Mujhe dikhao"><svg class="ic"><use href="#i-hand"/></svg><span>Mujhe dikhao</span></button>
+          <div class="bz-view" id="bz-checkout">
+            <div class="bz-head bz-head-row">
+              <button class="bz-back" data-bz-back aria-label="Peeche"><svg class="ic"><use href="#i-back"/></svg></button>
+              <b class="bz-title">Order ki jaankari</b><span></span>
+            </div>
+            <div class="bz-scroll"><div id="bzCheckoutBody"></div></div>
+            <div class="bz-buybar"><button id="bzPay" class="bz-btn bz-pay">Payment chunein</button></div>
+          </div>
+
+          <nav class="bz-nav">
+            <span class="on"><svg class="ic"><use href="#i-home"/></svg>Home</span>
+            <span><svg class="ic"><use href="#i-grid"/></svg>Categories</span>
+            <span id="bzNavCart"><svg class="ic"><use href="#i-bag"/></svg>Cart</span>
+            <span><svg class="ic"><use href="#i-user"/></svg>Account</span>
+          </nav>
+          <div id="toast" class="toast"></div>
+        </section>
+
+        <!-- ================= Bas Bolo, floating over other apps ================= -->
+        <div id="spot" class="spot" hidden></div>
+        <div id="float" class="float" hidden>
+          <div class="float-card"><p id="floatHeard" class="float-heard" hidden></p><p id="floatText"></p></div>
+          <div class="float-row">
+            <button id="showMe" class="show-me" hidden><svg class="ic"><use href="#i-hand"/></svg>Mujhe dikhao</button>
+            <button id="floatOrb" class="float-orb" aria-label="Bas Bolo se boliye">
+              <span class="ripple"></span>
+              <svg class="mic-ic" viewBox="0 0 24 24"><use href="#i-mic"/></svg>
+              <span class="eq"><i></i><i></i><i></i><i></i></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Android-style permission dialog -->
+        <div id="perm" class="perm" hidden>
+          <div class="perm-card" role="dialog" aria-labelledby="permTitle">
+            <div class="perm-app"><span class="mark"></span>Bas Bolo</div>
+            <h3 id="permTitle">Doosre apps ke upar dikhne ki ijazat</h3>
+            <p>Taaki main har app mein aapko sahi button dikha sakoon. Main aapki jagah kuch nahi dabaunga, aur PIN ya OTP kabhi nahi padhunga.</p>
+            <div class="perm-row"><span>Doosre apps ke upar dikhayein</span><span id="permSwitch" class="switch"></span></div>
+            <div class="perm-actions"><button id="permDeny">Abhi nahi</button><button id="permAllow">Ijazat dein</button></div>
+          </div>
+        </div>
+        <div class="gesture"></div>
       </div>
-      <p class="home-trust"><svg class="ic"><use href="#i-shield"/></svg>PIN ya OTP kabhi nahi poochenge</p>
-      <form id="kb" class="kb" hidden>
-        <input id="kbInput" autocomplete="off" placeholder="Test: jo bolna hai wo likhiye" aria-label="Test input">
-        <button aria-label="Bhejo"><svg class="ic"><use href="#i-send"/></svg></button>
-      </form>
-    </footer>
-
+    </div>
   </div>
+
+  <form id="kb" class="kb" hidden>
+    <input id="kbInput" autocomplete="off" placeholder="Jo bolna hai, likhiye…" aria-label="Test input">
+    <button aria-label="Bhejo"><svg class="ic"><use href="#i-send"/></svg></button>
+  </form>
+
   <script type="module" src="app.js"></script>
 </body>
 </html>

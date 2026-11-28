@@ -1,42 +1,31 @@
-// Bas Bolo — voice-first guide. Three rules:
-// 1) what we can do, we do  2) where we can't, we walk with you  3) where we shouldn't, we say so.
-import * as N from './nlu.js';
+// Bas Bolo — a voice-first helper. Three rules:
+// 1) what we can do, we do (understand, find, compare, fill the search)
+// 2) where we can't, we walk with you (voice + a haldi ring on the exact button, in any app)
+// 3) where we shouldn't, we say so (never pays, never asks for a PIN or OTP)
+import * as B from './brain.js';
 import * as Voice from './voice.js';
 
-const $ = (s) => document.querySelector(s);
+const $ = (s, r = document) => r.querySelector(s);
 const body = document.body;
-const KEY = 'basbolo.v1';
-const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
-const save = (patch) => { try { localStorage.setItem(KEY, JSON.stringify({ ...load(), ...patch })); } catch { /* private mode */ } };
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+const GREETING = 'Namaste ji! Aaj main aapki kya seva kar sakta hoon?';
 
 const S = {
-  step: 'start', stack: [], gen: 0, lastSay: '',
-  lines: [], queue: [], current: null, pendingQty: null, guess: null,
-  fails: 0, silences: 0, paused: false, greeted: false, familyHinted: false, pricesDeclined: false,
-  store: 0, cart: [], storeIdx: 0,
-  person: null,
-  orders: load().orders || 0, vcDone: load().vcDone || 0,
-  revealed: false, learnTimer: null, praise: '', learn: { hits: 0, total: 0 },
-  lastOutside: 0,
+  stage: 'idle', gen: 0, lastSay: '', lastRate: 0.85, paused: false, fails: 0, silences: 0,
+  cat: null, budget: null, options: [], chosen: null, advised: false,
+  mode: 'assistant', bz: 'home', step: null, hl: false, showMeOn: false, permOpen: false, firstHl: true,
+  helped: 0, selfTaps: 0, praiseIdx: 0, idleTimer: null, lastWrong: 0,
 };
 
-/* ============ voice ============ */
+/* =================== listening =================== */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-
 let rec = null;
 function stopListening() {
   if (rec) { try { rec.abort(); } catch { /* already stopped */ } rec = null; }
   body.classList.remove('listening');
 }
-
-// Never listen while speaking.
-async function speak(text, rate = 0.85) {
-  stopListening();
-  body.classList.add('speaking');
-  await Voice.speak(text, rate);
-  body.classList.remove('speaking');
-}
-
 function listenOnce() {
   return new Promise(resolve => {
     if (!SR) return resolve({ error: 'unsupported' });
@@ -50,13 +39,12 @@ function listenOnce() {
         if (res.isFinal) finalAlts = Array.from(res).map(a => a.transcript);
         else interim = res[0].transcript;
       }
-      if (!finalAlts) showInterim(interim);
+      if (!finalAlts && interim) showHeard(interim, true);
     };
     r.onerror = (e) => { error = e.error; };
     r.onend = () => {
       if (rec === r) rec = null;
       body.classList.remove('listening');
-      clearInterim();
       if (error === 'aborted') resolve({ error });
       else if (finalAlts) resolve({ alts: finalAlts });
       else if (interim) resolve({ alts: [interim] });
@@ -67,591 +55,528 @@ function listenOnce() {
   });
 }
 
-/* ============ ui helpers ============ */
-const setView = (v) => { body.dataset.view = v; $('#stage').scrollTop = 0; };
-const setStatus = (t) => { $('#status').textContent = t; };
-function bubble(text, who) {
-  const log = $('#log');
-  clearInterim();
-  // keep one question and one answer on screen: big text, no scrolling
-  const lastUser = log.lastElementChild?.classList.contains('user') ? log.lastElementChild : null;
-  [...log.children].forEach(c => { if (who === 'app' ? c !== lastUser : c.classList.contains('user')) c.remove(); });
-  const b = document.createElement('div');
-  b.className = 'bubble ' + who; b.textContent = who === 'app' ? cap(text) : text;
-  log.append(b);
+/* =================== speaking =================== */
+async function speak(text, rate) {
+  stopListening();
+  body.classList.add('speaking');
+  await Voice.speak(text, rate);
+  body.classList.remove('speaking');
 }
-function showInterim(text) {
-  let b = $('#log .interim');
-  if (!b) { b = document.createElement('div'); b.className = 'bubble user interim'; $('#log').append(b); }
-  b.textContent = text + '…';
+function interrupt() {
+  S.gen++; stopListening(); Voice.stop(); body.classList.remove('speaking');
+  S.paused = false; clearTimeout(S.idleTimer);
 }
-function clearInterim() { const b = $('#log .interim'); if (b) b.remove(); }
-function clearHl() { document.querySelectorAll('.hl').forEach(e => e.classList.remove('hl', 'big')); }
-function highlight(el, big) {
-  clearHl();
-  if (!el) return;
-  el.classList.add('hl'); if (big) el.classList.add('big');
-  el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-}
-const rupees = (n) => `₹${n}`;
-const storeName = () => N.STORES[S.store];
 
-/* ============ conversation core ============ */
-async function say(text, { rate = 0.85, listen = true } = {}) {
+/* =================== captions =================== */
+function restartAnim(el) { el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; }
+function caption(text) {
+  const el = S.mode === 'app' ? $('#floatText') : $('#said');
+  el.textContent = cap(text);
+  restartAnim(S.mode === 'app' ? $('.float-card') : el);
+}
+function showHeard(text, interim = false) {
+  if (S.mode === 'app') { const h = $('#floatHeard'); h.hidden = !text; h.textContent = text || ''; return; }
+  const h = $('#heard'); h.hidden = !text; h.textContent = text || ''; h.classList.toggle('interim', interim);
+}
+const setStatus = (t) => { $('#status').textContent = t; };
+const idleStatus = () => (S.stage === 'idle' ? 'Mic dabaiye aur boliye' : 'Bolne ke liye mic dabaiye');
+
+/* =================== conversation core =================== */
+// `show`: a shorter line for the screen when the spoken sentence is long (people listen, they don't read)
+async function say(text, { listen = true, rate = 0.85, show = null } = {}) {
   const g = ++S.gen;
   text = text.replace(/\s+/g, ' ').trim();
-  S.lastSay = text;
-  bubble(text, 'app');
-  setStatus('');
+  S.lastSay = text; S.lastRate = rate;
+  caption(show || text); setStatus('');
+  clearTimeout(S.idleTimer);
   await speak(text, rate);
-  if (g !== S.gen) return;
-  if (listen && !S.paused) hear(g);
-  else setStatus('Boliye dabaiye');
+  if (g !== S.gen) return false;
+  if (listen && !S.paused) hear(g); else setStatus(idleStatus());
+  return true;
 }
-
 async function hear(g = ++S.gen) {
   const res = await listenOnce();
   if (g !== S.gen) return;
-  setStatus('Boliye dabaiye');
+  setStatus(idleStatus());
   if (res.error) return onVoiceError(res.error);
   S.silences = 0;
-  bubble(res.alts[0], 'user');
+  showHeard(res.alts[0]);
   handle(res.alts);
 }
-
 function onVoiceError(err) {
   if (err === 'aborted') return;
   if (err === 'no-speech') {
+    if (S.stage === 'guide') return armIdle(); // inside the other app: give time, nudge later
     S.silences++;
-    if (S.silences <= 2) return say('Main sun raha hoon, aaram se boliye.');
+    if (S.silences <= 1) return say('Main sun raha hoon, aaram se boliye.');
     S.silences = 0;
-    return say("Jab tayyar hon, neeche 'Boliye' dabaiye.", { listen: false });
+    return say('Jab tayyar hon, mic dabaiye aur boliye.', { listen: false });
   }
-  if (err === 'network') return go('pictures');
+  if (err === 'network') {
+    if (S.stage === 'ask' || S.stage === 'idle') showCats();
+    return say('Internet thoda dheema hai. Aap screen par dabaakar bhi aage badh sakte hain.', { listen: false });
+  }
   if (err === 'not-allowed' || err === 'service-not-allowed') {
-    openKeyboard();
+    $('#kb').hidden = false;
     return say('Mic ki ijazat nahi mili. Upar address bar mein mic ko allow kijiye.', { listen: false });
   }
   if (err === 'audio-capture') return say('Phone ka mic nahi mil raha. Kya koi aur app mic use kar raha hai?', { listen: false });
-  if (err === 'unsupported') { openKeyboard(); return say('Is browser mein sunna nahi chalta. Kripya Chrome mein kholiye.', { listen: false }); }
-  setStatus('Boliye dabaiye');
+  if (err === 'unsupported') { $('#kb').hidden = false; return say('Is browser mein sunna nahi chalta. Kripya Chrome mein kholiye.', { listen: false }); }
+  setStatus(idleStatus());
 }
 
-/* ============ steps ============ */
-const TRANSIENT = new Set(['guess', 'pictures']);
-const isLearning = (st) => !!st.learnable && (st.learnable === 'vc' ? S.vcDone : S.orders) >= 1;
-const curItem = () => S.lines[S.storeIdx]?.item;
-
-function go(step, opts = {}) {
-  clearTimeout(S.learnTimer);
-  const st = STEPS[step];
-  if (!TRANSIENT.has(step) && S.stack[S.stack.length - 1] !== step) S.stack.push(step);
-  if (S.stack.length > 30) S.stack.shift();
-  S.step = step; S.revealed = false;
-  if (!opts.keepFails) S.fails = 0;
-  setView(st.view);
-  clearHl();
-  st.enter?.();
-  if (isLearning(st)) S.learn.total++;
-  $('#learnBadge').hidden = !isLearning(st);
-  instruct({ prefix: opts.prefix || '' });
-}
-
-function instruct({ prefix = '', rate = 0.85, big = false } = {}) {
-  const st = STEPS[S.step];
-  let text = st.text();
-  clearHl();
-  if (st.target) {
-    const hidden = isLearning(st) && !S.revealed && !big;
-    if (hidden) {
-      text = 'Yaad hai ab kya dabana hai? Koshish kijiye.';
-      S.learnTimer = setTimeout(() => { S.revealed = true; instruct({ prefix: 'Koi baat nahi, main dikhata hoon.' }); }, 8000);
-    } else {
-      S.revealed = true;
-      highlight($(st.target()), big);
-    }
-  }
-  if (S.praise) { prefix = `${S.praise} ${prefix}`; S.praise = ''; }
-  say(`${prefix} ${text}`.trim(), { rate, listen: st.listen !== false });
-}
-
-// "Mujhe dikhao" / "samajh nahi aaya": slower, bigger.
-function showMe() { clearTimeout(S.learnTimer); S.revealed = true; instruct({ rate: 0.7, big: true }); }
-
-function tapTarget(step, fn) {
-  if (S.step !== step) return; // the stage handler explains wrong taps
-  clearTimeout(S.learnTimer);
-  if (isLearning(STEPS[step]) && !S.revealed) { S.learn.hits++; S.praise = 'Shabaash! Aapko yaad tha.'; }
-  fn();
-}
-
-function outsideTap() {
-  const st = STEPS[S.step];
-  if (!st.target || Date.now() - S.lastOutside < 2500) return;
-  S.lastOutside = Date.now();
-  clearTimeout(S.learnTimer);
-  S.revealed = true;
-  highlight($(st.target()), true);
-  say('Koi baat nahi, yeh chamakta hua button dabaiye.');
-}
-
-const GREETING = 'Namaste ji! Main ghar ka saaman mangwane aur video call karne mein madad karta hoon. Bataiye, aaj kya chahiye?';
-const ex = (item) => ({ weight: "jaise 'ek kilo' ya 'aadha kilo'", volume: "jaise 'ek litre'", count: `jaise 'ek ${item.unit}' ya 'do ${item.unit}'`, grams: "jaise 'ek dibba'" }[item.kind]);
-
-const STEPS = {
-  home: {
-    view: 'home',
-    text: () => (S.greeted ? 'Aur kya madad karoon? Boliye.' : (S.greeted = true, GREETING)),
-    onSpeech: (u) => homeSpeech(u),
-  },
-  askItem: {
-    view: 'home', items: true,
-    text: () => (S.pendingQty ? 'Kaunsi cheez chahiye?' : 'Ji zaroor. Kaunsi cheez aur kitni chahiye?'),
-    onSpeech: (u) => {
-      if (u.type === 'order') return addLines(u.lines);
-      if (u.type === 'quantity') { S.pendingQty = u.loneQty; return instruct(); } // pause mid-sentence: merge with next answer
-      if ((u.type === 'enough' || u.type === 'no') && S.lines.length) return go('prices');
-      if (u.type === 'yes' || u.type === 'grocery') return instruct();
-      return false;
-    },
-  },
-  askQty: {
-    view: 'qty',
-    enter: renderQty,
-    text: () => `${S.current.item.name} kitna chahiye? ${cap(ex(S.current.item))}.`,
-    onSpeech: (u, alts) => {
-      const item = S.current.item;
-      if (u.type === 'quantity') return setQty(N.qtyForItem(item, u.loneQty));
-      if (u.type === 'order') {
-        const same = u.lines.find(l => l.item === item);
-        if (same?.qty) return setQty(same.qty);
-        if (!same) { S.current = null; return addLines(u.lines); }
-      }
-      if (alts.some(a => /^\s*(do|दो)\s*$/i.test(a))) return setQty(item.kind === 'grams' ? 2 : 2);
-      return false;
-    },
-  },
-  confirm: {
-    view: 'confirm',
-    enter: () => { $('#confirmEmoji').textContent = S.current.item.emoji; $('#confirmText').textContent = N.lineText(S.current); },
-    text: () => `Aapne ${N.lineText(S.current)} kaha. Sahi hai?`,
-    onSpeech: (u) => {
-      if (u.type === 'yes' || u.type === 'enough') { S.lines.push(S.current); S.current = null; return nextLine(); }
-      if (u.type === 'no') { S.current = null; S.queue = []; return go('askItem', { prefix: 'Koi baat nahi.' }); }
-      if (u.type === 'quantity') { const q = N.qtyForItem(S.current.item, u.loneQty); if (q) { S.current.qty = q; return go('confirm'); } }
-      if (u.type === 'order') { S.current = null; return addLines(u.lines); }
-      return false;
-    },
-  },
-  more: {
-    view: 'more',
-    enter: () => renderBasket('#basket', S.lines, false),
-    text: () => 'Aur kuch chahiye, ya bas itna?',
-    onSpeech: (u, alts) => {
-      const named = storeFrom(alts);
-      if (named !== null && S.lines.length) return openStore(named);
-      if (u.type === 'order') return addLines(u.lines);
-      if (u.type === 'no' || u.type === 'enough') return go('prices');
-      if (u.type === 'yes' || u.type === 'grocery') return go('askItem');
-      return false;
-    },
-  },
-  guess: {
-    view: 'home',
-    text: () => `Kya aapne ${S.guess.item.name} kaha?`,
-    onSpeech: (u) => {
-      if (u.type === 'yes') {
-        const lone = S.guess.alts.map(a => N.parseOrder(a).loneQty).find(Boolean);
-        const qty = (lone && N.qtyForItem(S.guess.item, lone)) || null;
-        S.fails = 0;
-        return addLines([{ item: S.guess.item, qty }]);
-      }
-      if (u.type === 'order') return addLines(u.lines);
-      if (u.type === 'no') {
-        S.fails++;
-        if (S.fails >= 2) return go('pictures');
-        return go(S.guess.back, { prefix: 'Koi baat nahi.', keepFails: true });
-      }
-      return false;
-    },
-  },
-  pictures: {
-    view: 'pictures',
-    enter: renderPictures,
-    text: () => 'Koi baat nahi, jo chahiye uski tasveer dabaiye.',
-    onSpeech: (u) => {
-      if (u.type === 'order') return addLines(u.lines);
-      if ((u.type === 'enough' || u.type === 'no') && S.lines.length) return go('prices');
-      return false;
-    },
-  },
-  prices: {
-    view: 'prices',
-    enter: renderPrices,
-    text: () => {
-      if (S.pricesDeclined) return 'Theek hai. Jis dukaan ko kholna hai, uska naam boliye ya us par dabaiye.';
-      const { best } = N.compare(S.lines);
-      const lead = S.lines.length > 1 ? 'Sab milaakar ' : '';
-      return `${lead}${best.store} par sabse sasta lag raha hai, lagbhag ${best.total} rupaye. Kya main ${best.store} kholoon?`;
-    },
-    onSpeech: (u, alts) => {
-      const named = storeFrom(alts);
-      if (named !== null) return openStore(named);
-      if (u.type === 'yes') return openStore(N.compare(S.lines).best.index);
-      if (u.type === 'no') { S.pricesDeclined = true; return instruct(); }
-      if (u.type === 'order') { S.pricesDeclined = false; return addLines(u.lines); }
-      return false;
-    },
-  },
-  search: {
-    view: 'store', learnable: 'shop',
-    target: () => '#search',
-    enter: () => resetSearch(),
-    text: () => (S.storeIdx === 0 ? 'Upar chamakta hua dabba dabaiye.' : `Ab agli cheez, ${curItem().name}. Upar chamakta hua dabba dabaiye.`),
-    onSpeech: (u, alts) => {
-      if (u.type === 'yes' || N.actionIn(alts, 'fill') || (u.type === 'order' && u.lines.some(l => l.item === curItem()))) return doSearch();
-      return false;
-    },
-  },
-  add: {
-    view: 'store', learnable: 'shop',
-    target: () => `#plus-${curItem().id}`,
-    enter: () => fillSearch(curItem(), false),
-    text: () => `Ab ${curItem().name} ke paas plus dabaiye.`,
-    onSpeech: (u, alts) => {
-      if (u.type === 'yes' || N.actionIn(alts, 'add')) return doAdd();
-      return false;
-    },
-  },
-  cartBtn: {
-    view: 'store', learnable: 'shop',
-    target: () => '#cartBtn',
-    text: () => 'Ab upar right mein thaile wala button dabaiye.',
-    onSpeech: (u, alts) => {
-      if (u.type === 'yes' || N.actionIn(alts, 'cart') || N.actionIn(alts, 'checkout')) return go('checkout');
-      return false;
-    },
-  },
-  checkout: {
-    view: 'cart', learnable: 'shop',
-    target: () => '#checkoutBtn',
-    enter: renderCart,
-    text: () => {
-      if (S.familyHinted) return 'Ab Checkout dabaiye.';
-      S.familyHinted = true;
-      return "Ab Checkout dabaiye. Ghar walon se poochna ho to 'beta ko bhejo' boliye.";
-    },
-    onSpeech: (u, alts) => {
-      if (u.type === 'yes' || N.actionIn(alts, 'checkout')) return go('payment');
-      return false;
-    },
-  },
-  payment: {
-    view: 'payment',
-    enter: () => { $('#payTotal').textContent = `Kul lagbhag ${rupees(cartTotal())}`; },
-    text: () => 'Bhugtaan aap khud chuniye, Cash on Delivery ya Online. Main PIN ya OTP kabhi nahi poochunga.',
-    onSpeech: (u, alts) => {
-      if (N.actionIn(alts, 'cash')) return pay('cash');
-      if (N.actionIn(alts, 'online')) return pay('online');
-      return false;
-    },
-  },
-  done: {
-    view: 'done',
-    enter: renderDone,
-    text: () => "Order ho gaya! Agli baar bas boliye 'wahi order dobara'.",
-    onSpeech: (u) => homeSpeech(u),
-  },
-  vcWho: {
-    view: 'vc-list',
-    enter: renderContacts,
-    text: () => 'Zaroor. Kisse baat karni hai? Raju, Meena ya Suresh?',
-    onSpeech: (u, alts) => {
-      const p = N.findPerson(alts);
-      if (p) { S.person = p; return go('vcContact'); }
-      return false;
-    },
-  },
-  vcContact: {
-    view: 'vc-list', learnable: 'vc',
-    target: () => `#contact-${S.person.id}`,
-    enter: renderContacts,
-    text: () => `Ab ${S.person.name} ke naam par dabaiye.`,
-    onSpeech: (u) => (u.type === 'yes' ? openChat() : false),
-  },
-  vcCam: {
-    view: 'vc-chat', learnable: 'vc',
-    target: () => '#vcCam',
-    enter: () => { $('#vcName').textContent = `${S.person.name} (${S.person.relation})`; },
-    text: () => 'Ab upar right mein camera wala button dabaiye.',
-    onSpeech: (u) => (u.type === 'yes' ? go('vcCall') : false),
-  },
-  vcCall: {
-    view: 'vc-call',
-    target: () => '#vcEnd',
-    enter: () => { $('#vcAvatar').textContent = '👦'; $('#vcCalling').textContent = `${S.person.name} ko video call ja rahi hai…`; },
-    text: () => `Bahut badhiya! ${S.person.name} ko video call ja rahi hai. Baat khatam ho to laal button dabaiye.`,
-    onSpeech: (u) => (u.type === 'yes' ? endCall() : false),
-  },
-};
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-
-function homeSpeech(u) {
-  if (u.type === 'order') { resetOrder(); return addLines(u.lines); }
-  if (u.type === 'grocery' || u.type === 'yes') { resetOrder(); return go('askItem'); }
-  if (u.type === 'quantity') { resetOrder(); S.pendingQty = u.loneQty; return go('askItem'); }
-  return false;
-}
-STEPS.home.items = true; STEPS.done.items = true; STEPS.more.items = true; STEPS.pictures.items = false;
-
-/* ============ understanding → action ============ */
+const STAGE_FOR_BRAIN = { idle: 'ask', ask: 'ask', budget: 'budget', options: 'options', confirm: 'confirm', guide: 'guide', done: 'ask' };
 function handle(alts) {
-  const u = N.understand(alts);
-  const st = STEPS[S.step];
-  if (!st) return;
-  if (u.type === 'blocked') return instruct({ prefix: 'Maaf kijiye, is baat mein main madad nahi kar sakta.' });
-  if (u.type === 'frustration') { S.revealed = true; return instruct({ prefix: 'Koi baat nahi, main phir se aaram se batata hoon.', rate: 0.7, big: !!st.target }); }
-  if (u.type === 'secret') return instruct({ prefix: 'Main PIN ya OTP kabhi nahi poochta. Ye kisi ko mat bataiye, mujhe bhi nahi.' });
-  if (u.type === 'command') {
-    switch (u.command) {
-      case 'repeat': case 'show': return showMe();
-      case 'pause': return pause();
-      case 'back': return goBack();
-      case 'reorder': return reorder();
-      case 'sendFamily': return sendFamily();
-      case 'videoCall': return startVideo(alts);
-    }
+  if (S.stage === 'searching' || S.stage === 'opening') return;
+  if (S.stage === 'idle') { body.classList.remove('idle'); S.stage = 'ask'; panel(''); }
+  const u = B.interpret(alts, STAGE_FOR_BRAIN[S.stage] || 'ask', { options: S.options, category: S.cat?.id });
+  if (u.type === 'blocked') return again('Maaf kijiye, is baat mein main madad nahi kar sakta.');
+  if (u.type === 'secret') return again('Main PIN ya OTP kabhi nahi poochta. Ye kisi ko mat bataiye, mujhe bhi nahi.');
+  if (u.type === 'pause') return pause();
+  if (S.permOpen) {
+    if (u.type === 'yes') return allowPerm();
+    if (u.type === 'no') return denyPerm();
   }
-  if (st.onSpeech && st.onSpeech(u, alts) !== false) return;
-  miss(u, alts);
+  if (S.stage === 'guide') return guideHear(u);
+  if (u.type === 'repeat') return say(S.lastSay, { rate: 0.7 });
+  if (u.type === 'frustration') return again('Koi baat nahi, aaram se. Main yahin hoon.', 0.75);
+  if (S.stage === 'budget') return budgetHear(u);
+  if (S.stage === 'options') return optionsHear(u);
+  if (S.stage === 'confirm') return confirmHear(u);
+  return askHear(u);
 }
 
-function miss(u, alts) {
-  const st = STEPS[S.step];
-  if (u.type === 'outOfScope') return instruct({ prefix: 'Maaf kijiye, main abhi sirf ghar ka saaman mangwane aur video call mein madad kar sakta hoon.' });
-  if (st.target) {
-    S.fails++;
-    clearTimeout(S.learnTimer); S.revealed = true;
-    return instruct({ prefix: 'Koi baat nahi.', big: S.fails >= 2, rate: S.fails >= 2 ? 0.7 : 0.85 });
+// the question we are waiting on, so any detour can come back to it
+function question() {
+  switch (S.stage) {
+    case 'budget': return `${cap(S.cat.name)} kitne rupaye tak ki dekhoon?`;
+    case 'options': return 'Kaunsi chahiye? Kuch poochhna ho to poochhiye.';
+    case 'confirm': return 'Kya main ise order karne mein aapki madad karoon?';
+    case 'guide': return STEPS[S.step] ? STEPS[S.step].say() : '';
+    default: return 'Bataiye, kya chahiye?';
   }
-  if (u.type === 'guess' && (st.items || S.step === 'askQty')) {
-    S.guess = { item: u.item, back: S.step === 'guess' ? S.guess.back : S.step, alts };
-    return go('guess', { keepFails: true });
-  }
+}
+const again = (prefix, rate = 0.85) => say(`${prefix} ${question()}`, { rate });
+function miss() {
   S.fails++;
-  if (st.items && S.fails >= 2) return go('pictures');
-  if (u.type === 'yes' || u.type === 'no' || u.type === 'enough') return instruct({ prefix: 'Ji.' });
-  return instruct({ prefix: 'Aas-paas thoda shor hai. Phone ko munh ke paas laakar dobara boliye.' });
-}
-
-/* ============ flow actions ============ */
-function resetOrder() {
-  S.lines = []; S.queue = []; S.current = null; S.pendingQty = null; S.cart = []; S.storeIdx = 0; S.pricesDeclined = false;
-  S.learn = { hits: 0, total: 0 };
-}
-function addLines(lines) {
-  S.queue.push(...lines.map(l => ({ item: l.item, qty: l.qty })));
-  nextLine();
-}
-function nextLine() {
-  if (!S.queue.length) return go('more');
-  S.current = S.queue.shift();
-  if (S.current.qty == null && S.pendingQty) { S.current.qty = N.qtyForItem(S.current.item, S.pendingQty); S.pendingQty = null; }
-  // the same item twice: add up instead of listing it twice
-  go(S.current.qty == null ? 'askQty' : 'confirm');
-}
-function setQty(q) {
-  if (!q) return false;
-  S.current.qty = q;
-  go('confirm');
-}
-function storeFrom(alts) {
-  const t = alts.map(N.normalize).join(' ');
-  if (/zepto|जेप्टो|ज़ेप्टो/.test(t)) return 0;
-  if (/blinkit|blink it|ब्लिंकिट/.test(t)) return 1;
-  if (/local|paas wali|kirana|dukaan wala|लोकल|किराना/.test(t)) return 2;
-  return null;
-}
-function openStore(i) {
-  // merge duplicates
-  const merged = [];
-  for (const l of S.lines) {
-    const m = merged.find(x => x.item === l.item);
-    if (m) m.qty = Math.round((m.qty + l.qty) * 100) / 100; else merged.push({ ...l });
-  }
-  S.lines = merged;
-  S.store = i; S.cart = []; S.storeIdx = 0; S.pricesDeclined = false;
-  renderStore();
-  go('search', { prefix: `${N.STORES[i]} khul gaya.` });
-}
-async function doSearch() {
-  clearHl();
-  const g = ++S.gen; stopListening();
-  await fillSearch(curItem(), true);
-  if (g !== S.gen) return;
-  go('add');
-}
-function doAdd() {
-  const line = S.lines[S.storeIdx];
-  S.cart.push(line);
-  S.storeIdx++;
-  renderStore();
-  const msg = `${N.lineText(line)} thaile mein daal diya.`;
-  if (S.storeIdx < S.lines.length) go('search', { prefix: msg });
-  else go('cartBtn', { prefix: msg });
-}
-const cartTotal = () => S.cart.reduce((s, l) => s + N.priceLine(l, S.store), 0);
-function pay(kind) {
-  S.orders++;
-  save({ orders: S.orders, lastOrder: S.cart.map(l => ({ id: l.item.id, qty: l.qty })) });
-  S.paidWith = kind;
-  const prefix = kind === 'online'
-    ? 'PIN apne UPI app mein khud daaliye, kisi ko mat bataiye.'
-    : 'Saaman aane par paise dijiye.';
-  const learnLine = S.learn.hits > 0 ? ` Aapne ${S.learn.hits} button khud yaad se dabaye, shabaash!` : '';
-  go('done', { prefix: prefix + learnLine });
-}
-function reorder() {
-  const last = load().lastOrder;
-  if (!last || !last.length) { resetOrder(); return go('askItem', { prefix: 'Abhi koi purana order nahi mila.' }); }
-  resetOrder();
-  S.lines = last.map(l => ({ item: N.ITEM_BY_ID[l.id], qty: l.qty })).filter(l => l.item);
-  const list = S.lines.map(N.lineText).join(', ');
-  go('prices', { prefix: `Pichli baar aapne ${list} mangaya tha.` });
-}
-function sendFamily() {
-  const lines = S.cart.length ? S.cart : S.lines;
-  if (!lines.length) return instruct({ prefix: 'Abhi thaile mein kuch nahi hai.' });
-  const storeIdx = ['search', 'add', 'cartBtn', 'checkout', 'payment'].includes(S.step) ? S.store : N.compare(lines).best.index;
-  const msg = [
-    'Bas Bolo se order ki list:',
-    ...lines.map(l => `• ${N.lineText(l)} — lagbhag ₹${N.priceLine(l, storeIdx)}`),
-    `Dukaan: ${N.STORES[storeIdx]}`,
-    'Kya ye theek hai? 🙏',
-  ].join('\n');
-  const w = window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank', 'noopener');
-  if (!w && S.step === 'checkout') {
-    highlight($('#familyBtn'), true);
-    return say('Neeche WhatsApp wala button dabaiye.');
-  }
-  instruct({ prefix: 'WhatsApp khul raha hai. Wahan beta ka naam chun kar bhej dijiye. Wapas aakar' });
+  if (S.fails >= 2 && S.stage === 'ask') { showCats(); return say('Koi baat nahi. Jo chahiye, uski tasveer par dabaiye.'); }
+  if (S.fails >= 2 && S.stage === 'budget') return search({ any: true });
+  return again('Maaf kijiye, theek se samajh nahi paaya.');
 }
 function pause() {
-  clearTimeout(S.learnTimer);
+  clearTimeout(S.idleTimer);
   S.paused = true;
-  say("Theek hai, ruk gaya hoon. Jab tayyar hon, neeche 'Boliye' dabaiye.", { listen: false });
-}
-function goBack() {
-  S.stack.pop();
-  const prev = S.stack.pop() || 'home';
-  if (prev === 'add' && S.cart.length && S.storeIdx === S.cart.length) { S.cart.pop(); S.storeIdx--; renderStore(); }
-  if (['askQty', 'confirm', 'guess'].includes(prev) && !S.current) return go('askItem', { prefix: 'Theek hai, ek kadam peeche.' });
-  go(prev, { prefix: 'Theek hai, ek kadam peeche.' });
-}
-function startVideo(alts) {
-  S.person = N.findPerson(alts);
-  if (S.person) go('vcContact', { prefix: `Zaroor, ${S.person.name} se video call karte hain.` });
-  else go('vcWho');
-}
-function openChat() { go('vcCam'); }
-function endCall() {
-  S.vcDone++; save({ vcDone: S.vcDone });
-  go('home', { prefix: "Call khatam. Aapne khud video call kar li! Agli baar bas boliye 'pote se video call'." });
+  say('Theek hai, ruk gaya hoon. Jab tayyar hon, mic dabaiye.', { listen: false });
 }
 
-/* ============ rendering ============ */
-// a soft colour behind each item picture
-const TINT = { tomato: '#FDE9E5', onion: '#F7E9F1', potato: '#F6EEDF', milk: '#E7F0FB', bread: '#FBEEDB', agarbatti: '#EEEAF8', diya: '#FFF3D4', kapoor: '#E6F3EF' };
-const tile = (it, cls = 'e', extra = '') => `<span class="${cls}" style="background:${TINT[it.id] || 'var(--surface-2)'}">${it.emoji}${extra}</span>`;
-const icon = (name) => `<svg class="ic"><use href="#i-${name}"/></svg>`;
+/* =================== 1. what do you need =================== */
+function askHear(u) {
+  if (u.type === 'want') return want(u.category, u.budget);
+  if (u.type === 'unknownProduct') return say('Maaf kijiye, abhi main sirf copy, pen aur chai patti dhoondh sakta hoon. Inmein se kuch chahiye?');
+  if (u.type === 'yes') return say('Ji, boliye. Kya chahiye?');
+  if (u.type === 'no' || u.type === 'quit') return say('Theek hai. Jab zaroorat ho, mic dabaiye.', { listen: false });
+  return miss();
+}
+function want(cat, budget) {
+  S.cat = cat; S.fails = 0; S.advised = false; S.chosen = null; S.options = [];
+  if (budget) return search(budget);
+  S.stage = 'budget';
+  renderWant();
+  return say(`Theek hai, ${cat.name}. Kitne rupaye tak ki dekhoon?`);
+}
 
-function renderQty() {
-  const item = S.current.item;
-  $('#qtyItem').innerHTML = `${tile(item, 'tile')}<span>${cap(item.name)}</span>`;
-  const opts = { weight: [0.25, 0.5, 1, 1.5, 2], volume: [0.5, 1, 2], count: [1, 2, 3, 4], grams: [1, 2, 3] }[item.kind];
-  $('#qtyGrid').replaceChildren(...opts.map(q => {
-    const b = document.createElement('button');
-    b.className = 'pick'; b.dataset.qty = q;
-    b.innerHTML = `${tile(item, 'e', q >= 2 ? item.emoji : '')}${N.qtyText(item, q)}`;
-    return b;
-  }));
+/* =================== 2. budget, then look around =================== */
+function budgetHear(u) {
+  if (u.type === 'budget') return search(u.budget);
+  if (u.type === 'want') return want(u.category, u.budget);
+  if (u.type === 'no' || u.type === 'quit') return endChat();
+  return miss();
 }
-function renderBasket(sel, lines, withPrice, storeIdx = S.store) {
-  $(sel).replaceChildren(...lines.map(l => {
-    const li = document.createElement('li');
-    li.innerHTML = `${tile(l.item)}<span>${N.lineText(l)}</span>${withPrice ? `<span class="p">${rupees(N.priceLine(l, storeIdx))}</span>` : ''}`;
-    return li;
-  }));
+async function search(budget) {
+  S.budget = budget; S.stage = 'searching'; S.fails = 0;
+  renderSearching();
+  body.classList.add('thinking');
+  const t0 = Date.now();
+  await say('Ji zaroor, bas ek minute dijiye. Main dekh kar batata hoon ki kaun kaun si available hain.', { listen: false, show: 'Ji zaroor, bas ek minute… dekh kar batata hoon.' });
+  await wait(Math.max(400, 3000 - (Date.now() - t0)));
+  body.classList.remove('thinking');
+  if (S.stage === 'searching') showOptions();
 }
-function renderPictures() {
-  $('#picGrid').replaceChildren(...N.ITEMS.map(it => {
-    const b = document.createElement('button');
-    b.className = 'pick'; b.dataset.item = it.id;
-    b.innerHTML = `${tile(it)}${cap(it.name)}`;
-    return b;
-  }));
-  $('#picsDone').hidden = !S.lines.length;
+const kaKi = () => (S.cat.id === 'pen' ? 'ka' : 'ki'); // "pack" is masculine
+const inBudget = (o) => !S.budget || S.budget.any || S.budget.cheap || (o.price >= (S.budget.min ?? 0) - 5 && o.price <= (S.budget.max ?? Infinity) + 5);
+function showOptions() {
+  S.options = B.withinBudget(S.cat, S.budget);
+  S.stage = 'options'; S.fails = 0;
+  renderOptions();
+  const parts = S.options.map(o => `${B.optionName(S.cat, o)}, ${o.price} rupaye ${kaKi()}`);
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join('. ')}. Aur ${parts[parts.length - 1]}.` : `${parts[0]}.`;
+  const lead = S.options.every(inBudget) ? 'Mil gayi!' : 'Aapke budget mein theek wali nahi mili. Sabse paas ye hain:';
+  const found = S.options.length > 1 ? `${S.options.length} ${S.cat.plural} mili.` : `Ek ${S.cat.name} mili.`;
+  say(`${lead} Humare paas ${list} Kaunsi chahiye? Kuch poochhna ho to poochhiye.`, { show: `${S.options.every(inBudget) ? found : lead} Kaunsi chahiye?` });
 }
-function renderPrices() {
-  const { totals, best } = N.compare(S.lines);
-  $('#priceList').replaceChildren(...totals.map(t => {
-    const b = document.createElement('button');
-    b.className = 'price' + (t === best ? ' best' : ''); b.dataset.store = t.index;
-    b.innerHTML = `<span class="mono">${t.store[0]}</span><span class="nm">${t.store}${t === best ? '<span class="tag">Sabse sasta</span>' : ''}</span><span class="amt">~${rupees(t.total)}</span>`;
-    return b;
-  }));
-  $('#openBest span').textContent = `Haan, ${best.store} kholo`;
+
+/* =================== 3. advice and choosing =================== */
+function optionsHear(u) {
+  switch (u.type) {
+    case 'askQuality': return advise(u.option);
+    case 'pictures': return advise(u.option);
+    case 'choose': return choose(u.option, u.how);
+    case 'how': return say("Zaroor. Pehle bataiye, kaunsi wali? Uska daam boliye, jaise '50 wali', ya us par dabaiye.");
+    case 'want': return want(u.category, u.budget);
+    case 'budget': return search(u.budget);
+    case 'yes': return say("Kaunsi wali? Uska daam boliye, jaise '50 wali', ya us par dabaiye.");
+    case 'back': return want(S.cat);
+    case 'no': case 'quit': return endChat();
+    default: return miss();
+  }
 }
-function renderStore() {
-  $('#shopName').textContent = storeName();
-  $('#cartCount').textContent = S.cart.length;
-  const inCart = new Set(S.cart.map(l => l.item.id));
-  $('#products').replaceChildren(...N.ITEMS.map(it => {
-    const d = document.createElement('div');
-    d.className = 'product'; d.dataset.item = it.id;
-    d.innerHTML = `${tile(it)}<span class="info"><span class="n">${it.name}</span><span class="u">${it.note || '1 ' + it.unit}</span><span class="pr">${rupees(it.prices[S.store])}</span></span>${inCart.has(it.id) ? '<span class="in">Thaile mein</span>' : ''}<button class="plus" id="plus-${it.id}" aria-label="${it.name} daalein">${icon('plus')}</button>`;
-    return d;
-  }));
+function reason(best, other) {
+  if (S.cat.id === 'notebook') {
+    const plus = other.pages > best.pages ? 'mein page zyada hain' : other.price < best.price ? 'thodi sasti hai' : 'bhi theek hai';
+    return `Dono alag alag company ki hain. ${best.brand} ki ${best.pages} page wali ka kaagaz mota hai, syahi peeche nahi aati, aur log ise 5 mein se ${best.rating} star dete hain. ${other.brand} wali ${plus}, par kaagaz patla hai. Achhi quality chahiye to ${best.pages} page wali lijiye.`;
+  }
+  return `Log ${best.brand} wali ko 5 mein se ${best.rating} star dete hain, aur ${other.brand} wali ko ${other.rating}. ${best.paper}. Meri salah hai ${best.brand} wali lijiye.`;
 }
-function resetSearch() {
-  $('#searchText').textContent = 'Yahan khojiye';
-  $('#search').classList.remove('filled');
-  document.querySelectorAll('.product').forEach(p => p.classList.remove('hidden'));
+function advise(ref) {
+  const best = B.bestOf(S.options);
+  const other = S.options.find(o => o !== best) || best;
+  S.advised = true;
+  renderCompare();
+  const lead = !ref ? 'Meri salah suniye.' : ref === best ? 'Ji, bilkul sahi kaha.' : `Sach kahun to quality mein ${best.brand} wali behtar hai.`;
+  const short = `${ref ? lead : ''} Meri salah: ${B.optionName(S.cat, best)}. ${best.paper}.`.trim();
+  say(`${lead} ${reason(best, other)} Main aapko dono ki tasveer dikha raha hoon.`, { show: short });
 }
-async function fillSearch(item, animate) {
-  const el = $('#searchText');
-  $('#search').classList.add('filled');
-  if (animate) {
-    el.textContent = '';
-    for (const ch of item.name) { el.textContent += ch; await new Promise(r => setTimeout(r, 90)); }
-  } else el.textContent = item.name;
-  document.querySelectorAll('.product').forEach(p => p.classList.toggle('hidden', p.dataset.item !== item.id));
+function choose(o, how) {
+  S.chosen = o;
+  const name = `${B.optionName(S.cat, o)}, ${o.price} rupaye ${kaKi()}`;
+  if (how) return startGuide(`Ji zaroor. ${cap(name)}. Main aapko step by step le chalta hoon.`);
+  S.stage = 'confirm';
+  renderOptions();
+  return say(`${cap(name)}. Kya main ise order karne mein aapki madad karoon?`);
 }
-function renderCart() {
-  renderBasket('#cartList', S.cart, true);
-  $('#cartShop').textContent = storeName();
-  $('#cartTotal').textContent = rupees(cartTotal());
+function confirmHear(u) {
+  if (u.type === 'yes') return startGuide('Ji zaroor. Main aapko step by step le chalta hoon.');
+  if (u.type === 'no') { S.stage = 'options'; S.chosen = null; renderOptions(); return say('Theek hai. Koi aur dekhiye, ya kuch poochhiye.'); }
+  if (u.type === 'want') return want(u.category, u.budget);
+  return again('Ji?');
+}
+function endChat() {
+  S.stage = 'ask'; panel('');
+  return say('Theek hai. Kuch aur chahiye to mic dabaiye.', { listen: false });
+}
+
+/* =================== 4. walk with them inside another app =================== */
+const STEPS = {
+  search: { view: 'home', target: () => '#bzSearch', say: () => 'Aapko upar search ka dabba dikh raha hai? Us par dabaiye.' },
+  result: { view: 'search', target: () => `#res-${S.chosen.id}`, say: () => `Maine ${S.cat.search} likh diya hai. Ab ${S.chosen.brand} wali ${S.cat.name} par dabaiye.` },
+  add: { view: 'product', target: () => '#bzAdd', say: () => `Ye rahi aapki ${S.cat.name}. Neeche 'Cart mein daalein' ka button hai, us par dabaiye.` },
+  gocart: { view: 'product', target: () => '#bzGoCart', say: () => "Cart mein aa gayi! Ab neeche 'Cart dekhein' dabaiye." },
+  checkout: { view: 'cart', target: () => '#bzCheckout', say: () => `Yahan aapki ${S.cat.name} aur kul daam dikh raha hai, ${S.chosen.price} rupaye. Ab 'Aage badhein' dabaiye.` },
+};
+const PREV = { result: 'search', add: 'result', gocart: 'result', checkout: 'gocart' };
+const target = () => (STEPS[S.step] ? $(STEPS[S.step].target()) : null);
+const PRAISE = ['Badhiya!', 'Shabaash!', 'Bilkul sahi!'];
+const nextPraise = () => PRAISE[S.praiseIdx++ % PRAISE.length];
+
+async function startGuide(lead) {
+  S.stage = 'opening'; S.step = null;
+  renderOptions();
+  await say(`${lead} Main Bazaar app kholta hoon.`, { listen: false });
+  renderHandoff();
+  await wait(700);
+  openApp();
+  await wait(800);
+  S.stage = 'guide';
+  Voice.prefetch(GUIDE_LINES);
+  step('search');
+}
+function openApp() {
+  interrupt();
+  S.mode = 'app'; body.dataset.mode = 'app';
+  renderBzHome(); renderResults(false); setBz('home');
+  $('#bzAdd').hidden = false; $('#bzGoCart').hidden = true; $('#bzCartBadge').hidden = true; $('#bzQuery').textContent = '';
+  $('#float').hidden = false; $('#floatHeard').hidden = true; $('#floatText').textContent = '';
+  $('#showMe').hidden = !S.showMeOn;
+}
+function closeApp() {
+  interrupt();
+  S.mode = 'assistant'; body.dataset.mode = 'assistant';
+  $('#float').hidden = true; hideSpot();
+  showHeard('');
+  renderDone();
+  S.stage = 'ask'; S.fails = 0; S.step = null;
+  say('Aap khud order ke aakhri kadam tak pahunch gaye, shabaash! Aur kuch madad karoon?');
+}
+function step(id, prefix = '') {
+  S.step = id; S.hl = false;
+  hideSpot(); showHeard('');
+  setBz(STEPS[id].view);
+  placeFloat(target());
+  const b = $('#showMe'); b.hidden = !S.showMeOn; b.classList.remove('nudge');
+  return say(`${prefix} ${STEPS[id].say()}`);
+}
+async function advance() {
+  clearTimeout(S.idleTimer);
+  const id = S.step;
+  const praise = S.hl ? 'Shabaash!' : nextPraise();
+  if (!S.hl) S.selfTaps++;
+  hideSpot(); S.hl = false;
+  switch (id) {
+    case 'search': {
+      S.step = 'typing'; setBz('search'); renderResults(false);
+      await Promise.all([say('Main aapke liye likh deta hoon.', { listen: false }), typeQuery(S.cat.search)]);
+      renderResults(true);
+      await wait(350);
+      return step('result', praise);
+    }
+    case 'result': renderProduct(S.chosen); return step('add', praise);
+    case 'add': addToCart(); return step('gocart');
+    case 'gocart': renderCart(); return step('checkout', praise);
+    case 'checkout': renderCheckout(); return finish();
+  }
+}
+async function finish() {
+  S.step = null; S.stage = 'done'; hideSpot();
+  $('#showMe').hidden = true;
+  setBz('checkout'); placeFloat(null);
+  await say("Bahut badhiya! Aap order ke aakhri kadam tak khud pahunch gaye. Ab sirf paise dene ka kadam bacha hai. Woh aap khud chuniye, Cash on Delivery ya UPI. Main PIN ya OTP kabhi nahi poochunga. Wapas jaane ke liye mujhe dabaiye.",
+    { listen: false, show: 'Bahut badhiya! Ab sirf payment bacha hai, woh aap khud chuniye. Main PIN ya OTP kabhi nahi poochunga.' });
+}
+function guideHear(u) {
+  switch (u.type) {
+    case 'repeat': case 'stuck': case 'frustration': return stuck();
+    case 'show': return showMeAction();
+    case 'confirmQ': return S.hl ? say('Haan haan, wahi! Us par dabaiye.') : showMeAction();
+    case 'did': return S.hl ? say('Abhi dabaa nahi lagta. Peele gole ke andar ek baar halke se dabaiye.') : stuck();
+    case 'doIt': return S.showMeOn ? highlight('Ye button aap khud dabaiye, taaki agli baar yaad rahe. Main dikha deta hoon.') : stuck();
+    case 'back': return goBackStep();
+    case 'yes': return S.hl ? say('Ji, peele gole wale button par dabaiye.') : again('Ji.');
+    case 'no': return again('Koi baat nahi.');
+    default: return again('Maaf kijiye, theek se sun nahi paaya.');
+  }
+}
+function goBackStep() {
+  const prev = PREV[S.step];
+  if (!prev) return again('Ye pehla hi kadam hai.');
+  return step(prev, 'Theek hai, ek kadam peeche.');
+}
+function armIdle() {
+  clearTimeout(S.idleTimer);
+  const st = S.step;
+  S.idleTimer = setTimeout(() => {
+    if (S.stage === 'guide' && S.step === st && !S.hl && !S.permOpen) stuck();
+  }, 9000);
+}
+// The person is stuck: switch on "Mujhe dikhao", or point at it.
+function stuck() {
+  S.helped++;
+  if (!S.showMeOn) return activateShowMe();
+  if (!S.hl) { $('#showMe').classList.add('nudge'); return say("Koi baat nahi. 'Mujhe dikhao' wala peela button dabaiye, main dikhata hoon."); }
+  return say('Koi baat nahi. Peele gole ke andar wale button par dabaiye.', { rate: 0.7 });
+}
+async function activateShowMe() {
+  S.permOpen = true;
+  await say("Theek hai, main 'Mujhe dikhao' button chalu karta hoon.", { listen: false });
+  if (!S.permOpen) return;
+  $('#permSwitch').classList.remove('on');
+  $('#perm').hidden = false;
+  say("Iske liye mujhe doosre apps ke upar dikhne ki ijazat chahiye. 'Ijazat dein' dabaiye.");
+}
+async function allowPerm() {
+  interrupt();
+  $('#permSwitch').classList.add('on');
+  await wait(450);
+  $('#perm').hidden = true; S.permOpen = false; S.showMeOn = true;
+  const b = $('#showMe'); b.hidden = false; b.classList.add('nudge');
+  say("Ho gaya! Ab aap jis bhi page par hon, wahan 'Mujhe dikhao' ka peela button dikhega. Abhi us par dabaiye.");
+}
+function denyPerm() {
+  interrupt();
+  $('#perm').hidden = true; S.permOpen = false;
+  again('Koi baat nahi. Main bolkar batata rahunga.');
+}
+function showMeAction() {
+  if (!S.showMeOn) return activateShowMe();
+  return highlight();
+}
+function highlight(line) {
+  const el = target();
+  if (!el) return;
+  S.hl = true; S.helped++;
+  $('#showMe').classList.remove('nudge');
+  el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  placeSpot(el); setTimeout(() => S.hl && placeSpot(el), 400);
+  placeFloat(el);
+  if (!line) line = S.firstHl ? 'Accha, aapko ek peele rang ka gola dikh raha hai? Uske andar wale button par dabaiye.' : 'Peele gole ke andar wale button par dabaiye.';
+  S.firstHl = false;
+  return say(line);
+}
+function wrongTap() {
+  if (Date.now() - S.lastWrong < 2000 || S.permOpen) return;
+  S.lastWrong = Date.now();
+  interrupt();
+  if (S.hl) return say('Ye nahi. Peele gole ke andar wale button par dabaiye.');
+  stuck();
+}
+
+/* =================== spotlight + floating widget geometry =================== */
+function screenBox() {
+  const sc = $('#screen'); const r = sc.getBoundingClientRect();
+  return { r, k: r.width / sc.offsetWidth || 1 };
+}
+function placeSpot(el) {
+  const { r: sr, k } = screenBox(); const r = el.getBoundingClientRect(); const pad = 7;
+  const br = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 12;
+  const spot = $('#spot'); spot.hidden = false;
+  Object.assign(spot.style, {
+    left: `${(r.left - sr.left) / k - pad}px`, top: `${(r.top - sr.top) / k - pad}px`,
+    width: `${r.width / k + pad * 2}px`, height: `${r.height / k + pad * 2}px`, borderRadius: `${Math.min(br + pad, 40)}px`,
+  });
+}
+function hideSpot() { $('#spot').hidden = true; }
+// keep the widget away from the button it is pointing at
+function placeFloat(el) {
+  const f = $('#float');
+  if (!el) return f.classList.remove('top');
+  const { r: sr, k } = screenBox(); const r = el.getBoundingClientRect();
+  const H = sr.height / k, top = (r.top - sr.top) / k, bottom = (r.bottom - sr.top) / k;
+  const zoneBottom = H - 96, zoneTop = zoneBottom - Math.max(f.offsetHeight, 190); // where the widget sits by default
+  f.classList.toggle('top', top < zoneBottom && bottom > zoneTop);
+}
+const respot = () => { if (S.hl && target()) placeSpot(target()); };
+window.addEventListener('resize', respot);
+document.addEventListener('scroll', respot, true);
+
+/* =================== drawings =================== */
+function art(o, cat = S.cat) {
+  const c = o.cover;
+  const font = 'font-family="system-ui,sans-serif"';
+  if (cat.id === 'notebook') {
+    const holes = [24, 42, 60, 78, 96, 114, 132].map(y => `<circle cx="21" cy="${y}" r="2.6" fill="#fff" fill-opacity=".75"/>`).join('');
+    return `<svg viewBox="0 0 120 150" aria-hidden="true"><rect x="12" y="8" width="96" height="134" rx="9" fill="${c}"/><rect x="12" y="8" width="17" height="134" rx="6" fill="#000" fill-opacity=".2"/>${holes}<rect x="38" y="30" width="60" height="42" rx="7" fill="#fff"/><text x="68" y="48" text-anchor="middle" ${font} font-size="11" font-weight="800" fill="${c}">${o.brand.toUpperCase()}</text><text x="68" y="63" text-anchor="middle" ${font} font-size="9.5" font-weight="600" fill="#555">${o.pages} pages</text><path d="M40 98h56M40 108h56M40 118h36" stroke="#fff" stroke-opacity=".35" stroke-width="3.5" stroke-linecap="round"/></svg>`;
+  }
+  if (cat.id === 'pen') {
+    const n = Math.min(o.count, 5);
+    const pens = Array.from({ length: n }, (_, i) => { const x = 60 - (n - 1) * 5.5 + i * 11; return `<rect x="${x - 3}" y="30" width="6" height="58" rx="3" fill="${c}"/><path d="M${x - 3} 88h6l-3 8z" fill="#333"/>`; }).join('');
+    return `<svg viewBox="0 0 120 150" aria-hidden="true"><rect x="18" y="12" width="84" height="128" rx="12" fill="${c}"/><rect x="27" y="22" width="66" height="82" rx="9" fill="#fff" fill-opacity=".94"/>${pens}<text x="60" y="124" text-anchor="middle" ${font} font-size="12" font-weight="800" fill="#fff">${o.brand.toUpperCase()}</text></svg>`;
+  }
+  return `<svg viewBox="0 0 120 150" aria-hidden="true"><path d="M24 30h72l6 110H18z" fill="${c}"/><rect x="24" y="16" width="72" height="18" rx="4" fill="#000" fill-opacity=".25"/><circle cx="60" cy="78" r="23" fill="#fff" fill-opacity=".92"/><path d="M50 86c0-14 10-22 22-22-1 13-9 22-22 22zm0 0 12-12" stroke="#2E7D5B" stroke-width="3" fill="#3E9B6E" stroke-linecap="round"/><text x="60" y="124" text-anchor="middle" ${font} font-size="10.5" font-weight="800" fill="#fff">${o.brand.toUpperCase()}</text></svg>`;
+}
+const tint = (o) => `${o.cover}17`;
+const stars = (o) => `<span class="rating${o.rating < 4 ? ' low' : ''}">${o.rating}<svg class="ic"><use href="#i-star"/></svg></span>`;
+const meta = (o) => (o.pages ? `${o.pages} page · ${o.gsm} GSM kaagaz` : o.count ? `${o.count} pen ka pack` : `${o.grams} gram`);
+const mrp = (o) => Math.round(o.price * 1.2 / 5) * 5;
+
+/* =================== assistant panels =================== */
+function panel(html) { $('#panel').innerHTML = html; $('#panel').scrollTop = 0; }
+function renderWelcome() {
+  panel('<div class="welcome"><h1>Namaste 🙏</h1><p>Neeche mic dabaiye aur boliye, jaise kisi apne se baat karte hain.</p></div>');
+}
+function renderWant() {
+  const c = S.cat;
+  const chips = c.id === 'tea' ? [['100 tak', { max: 100 }], ['100 se 150', { min: 100, max: 150 }], ['Koi bhi', { any: true }]]
+    : [['50 tak', { max: 50 }], ['50 se 100', { min: 50, max: 100 }], ['Koi bhi', { any: true }]];
+  panel(`<div class="want"><span class="want-ic">${c.emoji}</span><b>${cap(c.name)}</b><small>Kitne rupaye tak?</small><div class="chips">${chips.map(([t, b]) => `<button data-budget='${JSON.stringify(b)}'>${t.replace(/\d+/g, '₹$&')}</button>`).join('')}</div></div>`);
+}
+function renderSearching() {
+  panel(`<div class="searching"><p class="s-title"><i></i>Dukaanon mein dekh raha hoon…</p>
+    <div class="skel"><b></b><div><em></em><em></em><em></em><em></em></div></div>
+    <div class="skel"><b></b><div><em></em><em></em><em></em><em></em></div></div>
+    <div class="stores"><span>Bazaar</span><span>Pados ki dukaan</span><span>Mandi Online</span></div></div>`);
+  [...document.querySelectorAll('.stores span')].forEach((s, i) => setTimeout(() => s.classList.add('ok'), 700 + i * 750));
+}
+function renderOptions() {
+  const best = S.advised ? B.bestOf(S.options) : null;
+  const label = `${S.options.length} ${S.cat.plural} mili`;
+  panel(`<p class="opt-label">${label}</p>` + S.options.map(o => `
+    <button class="opt${o === best ? ' best' : ''}${o === S.chosen ? ' chosen' : ''}" data-opt="${o.id}">
+      ${o === best ? '<span class="badge"><svg class="ic"><use href="#i-sparkle"/></svg>Bas Bolo ki salah</span>' : ''}
+      <span class="art" style="background:${tint(o)}">${art(o)}</span>
+      <span class="o-info"><span class="o-brand">${o.brand}</span><span class="o-title">${o.title}</span><span class="o-meta">${meta(o)}</span>
+      <span class="o-row"><span class="o-price">₹${o.price}</span>${stars(o)}</span></span>
+    </button>`).join(''));
+}
+function renderCompare() {
+  const best = B.bestOf(S.options);
+  const two = [best, ...S.options.filter(o => o !== best)].slice(0, 2);
+  panel(`<p class="opt-label">Aamne saamne</p><div class="compare">${two.map(o => `
+    <button class="cmp${o === best ? ' best' : ''}" data-opt="${o.id}">
+      ${o === best ? '<span class="badge"><svg class="ic"><use href="#i-sparkle"/></svg>Salah</span>' : ''}
+      <span class="art" style="background:${tint(o)}">${art(o)}</span>
+      <h5>${o.brand}<br><small>${meta(o).split(' · ')[0]}</small></h5>
+      ${o.gsm ? `<div class="paper${o.gsm < 60 ? ' thin' : ''}"></div>` : ''}
+      <dl>${o.gsm ? `<dt>Kaagaz</dt><dd>${o.gsm < 60 ? 'Patla' : 'Mota'}</dd>` : ''}<dt>Rating</dt><dd>${o.rating} ★</dd><dt>Daam</dt><dd>₹${o.price}</dd></dl>
+      <p class="note">${o.paper}</p>
+    </button>`).join('')}</div>`);
+}
+function renderHandoff() {
+  panel('<div class="handoff"><div><div class="app-ic">b.</div><p>Bazaar app khol raha hoon…</p></div></div>');
 }
 function renderDone() {
-  renderBasket('#doneList', S.cart, true);
-  $('#doneTitle').textContent = `${storeName()} · ${S.paidWith === 'online' ? 'Online (UPI)' : 'Cash on Delivery'} · ${rupees(cartTotal())}`;
-  const note = $('#doneLearn');
-  note.hidden = S.learn.total === 0;
-  note.textContent = `Is baar aapne ${S.learn.total} mein se ${S.learn.hits} button khud yaad se dabaye.`;
-  resetOrder();
+  const o = S.chosen;
+  panel(`<div class="done-card"><div class="tick"><svg class="ic"><use href="#i-check"/></svg></div>
+    <h3>Order ke aakhri kadam tak!</h3><p>${o ? `${o.title} · ₹${o.price}` : ''}</p>
+    <div class="stats"><span>${S.selfTaps} kadam khud</span><span>Mujhe dikhao: ${S.helped}</span><span>PIN: kabhi nahi</span></div></div>`);
 }
-function renderContacts() {
-  const people = [...N.PEOPLE];
-  $('#contacts').replaceChildren(...people.map(p => {
-    const b = document.createElement('button');
-    b.className = 'contact'; b.id = `contact-${p.id}`; b.dataset.person = p.id;
-    b.innerHTML = `<span class="av">${{ raju: '👦', meena: '👩', suresh: '👨' }[p.id]}</span><span>${p.name}<small>${p.relation}</small></span>`;
-    return b;
-  }));
+function showCats() {
+  panel(`<div class="cats">${B.CATALOG.map(c => `<button class="cat" data-cat="${c.id}"><i>${c.emoji}</i>${cap(c.name)}</button>`).join('')}</div><p class="hint">Jo chahiye, uski tasveer par dabaiye</p>`);
 }
 
-/* ============ taps ============ */
-// Hand tremor: repeated taps on the same thing within one second count once.
+/* =================== Bazaar (made-up shopping app) =================== */
+function setBz(view) {
+  S.bz = view; body.dataset.bz = view;
+  document.querySelectorAll('.bz-view').forEach(v => v.classList.toggle('on', v.id === `bz-${view}`));
+}
+function renderBzHome() {
+  const picks = [B.CATALOG[0].options[2], B.CATALOG[1].options[0], B.CATALOG[2].options[1], B.CATALOG[0].options[3]];
+  const catOf = (o) => B.CATALOG.find(c => c.options.includes(o));
+  $('#bzHomeGrid').innerHTML = picks.map(o => `<div class="bz-card"><span class="art" style="background:${tint(o)}">${art(o, catOf(o))}</span><b>${o.title}</b><span>₹${o.price}</span></div>`).join('');
+}
+async function typeQuery(text) {
+  const q = $('#bzQuery'); q.textContent = '';
+  for (const ch of text) { q.textContent += ch; await wait(110); }
+}
+function renderResults(show) {
+  const opts = show ? S.cat.options : [];
+  $('#bzCount').textContent = show ? `"${S.cat.search}" ke ${opts.length} nateeje` : '';
+  $('#bzResults').innerHTML = opts.map(o => `
+    <button class="bz-res" id="res-${o.id}">
+      <span class="art" style="background:${tint(o)}">${art(o)}</span>
+      <span><span class="t">${o.title}</span><span class="m">${meta(o)}</span>${stars(o)}<span class="p">₹${o.price}<s>₹${mrp(o)}</s></span></span>
+    </button>`).join('');
+}
+function renderProduct(o) {
+  $('#bzPImg').style.background = `linear-gradient(to bottom, ${tint(o)}, ${o.cover}08)`;
+  $('#bzPImg').innerHTML = art(o);
+  const off = Math.round((1 - o.price / mrp(o)) * 100);
+  $('#bzPInfo').innerHTML = `<span class="brand-l">${o.brand.toUpperCase()}</span><h2>${o.title}</h2>${stars(o)} <small style="color:#6B6C75">${o.reviews.toLocaleString('en-IN')} reviews</small>
+    <div class="price-row"><b>₹${o.price}</b><s>₹${mrp(o)}</s><em>${off}% chhoot</em></div>
+    <div class="deliv"><svg class="ic"><use href="#i-truck"/></svg>Kal tak muft delivery</div>
+    <ul><li>${meta(o)}</li><li>${o.paper}</li><li>7 din mein wapsi</li></ul>`;
+  $('#bzAdd').hidden = false; $('#bzGoCart').hidden = true;
+}
+function addToCart() {
+  $('#bzAdd').hidden = true; $('#bzGoCart').hidden = false;
+  $('#bzCartBadge').hidden = false;
+  const t = $('#toast'); t.textContent = '✓ Cart mein jud gaya'; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 1800);
+}
+function renderCart() {
+  const o = S.chosen;
+  $('#bzCartBody').innerHTML = `<div class="bz-block"><div class="bz-item"><span class="art" style="background:${tint(o)}">${art(o)}</span><span><span class="t">${o.title}</span><br><span class="bz-qty">− 1 +</span></span><b>₹${o.price}</b></div></div>
+    <div class="bz-block"><h6>Bill</h6><div class="bz-bill"><span>Saaman</span><span>₹${mrp(o)}</span><span>Chhoot</span><span class="free">−₹${mrp(o) - o.price}</span><span>Delivery</span><span class="free">Muft</span><span class="tot">Kul</span><span class="tot">₹${o.price}</span></div></div>`;
+  $('#bzCartTotal').textContent = `₹${o.price}`;
+  setBz('cart');
+}
+function renderCheckout() {
+  const o = S.chosen;
+  $('#bzCheckoutBody').innerHTML = `<div class="bz-block"><h6>Pata</h6><div class="bz-addr"><svg class="ic"><use href="#i-pin"/></svg><div><b>Ghar</b><span>12, Shanti Nagar, Gali no. 3, 110001</span></div></div></div>
+    <div class="bz-block"><h6>Delivery</h6><div class="bz-addr"><svg class="ic"><use href="#i-truck"/></svg><div><b>Kal tak</b><span>${o.title} · ₹${o.price}</span></div></div></div>
+    <div class="bz-block bz-paylist"><h6>Payment</h6><div><i></i>Cash on Delivery</div><div><i></i>UPI</div></div>`;
+}
+
+/* =================== taps =================== */
+// Hand tremor: repeated taps on the same thing within a second count once.
 let lastTap = { el: null, t: 0 };
 document.addEventListener('click', (e) => {
   const el = e.target.closest('button') || e.target;
@@ -660,90 +585,78 @@ document.addEventListener('click', (e) => {
   lastTap = { el, t: now };
 }, true);
 
-// Wrong taps while a button is being pointed at. Capture phase: judge against the step
-// as it was *before* the tap moved the flow forward.
-$('#stage').addEventListener('click', (e) => {
+$('#bazaar').addEventListener('click', (e) => {
+  if (S.stage !== 'guide' || S.mode !== 'app') return;
   const st = STEPS[S.step];
-  if (!st?.target) return;
+  if (!st) return;
   const el = $(st.target());
-  if (el && el.contains(e.target)) return;
-  if (e.target.closest('[data-say]')) return;
-  if (e.target.closest('.shop, .chatapp, .calling')) outsideTap();
+  if (el && el.contains(e.target)) { interrupt(); advance(); return; }
+  if (e.target.closest('[data-bz-back]')) { interrupt(); goBackStep(); return; }
+  wrongTap();
 }, true);
 
-// Buttons that are simply a spoken answer ("Haan", "Nahi", "Bas itna").
-document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-say]');
-  if (!b || S.step === 'start') return;
-  if (STEPS[S.step]?.target && b.id !== 'familyBtn') return;
-  interrupt();
-  handle([b.dataset.say]);
+$('#panel').addEventListener('click', (e) => {
+  const opt = e.target.closest('[data-opt]');
+  if (opt && (S.stage === 'options' || S.stage === 'confirm')) { interrupt(); return choose(S.options.find(o => o.id === opt.dataset.opt), false); }
+  const cat = e.target.closest('[data-cat]');
+  if (cat) { interrupt(); return want(B.CATEGORY_BY_ID[cat.dataset.cat]); }
+  const bud = e.target.closest('[data-budget]');
+  if (bud && S.stage === 'budget') { interrupt(); return search(JSON.parse(bud.dataset.budget)); }
 });
-function interrupt() { S.gen++; stopListening(); Voice.stop(); body.classList.remove('speaking'); S.paused = false; }
 
-$('#search').addEventListener('click', () => tapTarget('search', doSearch));
-$('#products').addEventListener('click', (e) => {
-  const plus = e.target.closest('.plus');
-  if (plus && S.step === 'add' && plus.id === `plus-${curItem().id}`) tapTarget('add', doAdd);
-});
-$('#cartBtn').addEventListener('click', () => tapTarget('cartBtn', () => go('checkout')));
-$('#checkoutBtn').addEventListener('click', () => tapTarget('checkout', () => go('payment')));
-$('#payCash').addEventListener('click', () => S.step === 'payment' && pay('cash'));
-$('#payOnline').addEventListener('click', () => S.step === 'payment' && pay('online'));
-$('#qtyGrid').addEventListener('click', (e) => { const b = e.target.closest('[data-qty]'); if (b && S.step === 'askQty') { interrupt(); setQty(parseFloat(b.dataset.qty)); } });
-$('#picGrid').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-item]');
-  if (!b || S.step !== 'pictures') return;
-  interrupt(); S.fails = 0;
-  addLines([{ item: N.ITEM_BY_ID[b.dataset.item], qty: null }]);
-});
-$('#priceList').addEventListener('click', (e) => { const b = e.target.closest('[data-store]'); if (b && S.step === 'prices') { interrupt(); openStore(+b.dataset.store); } });
-$('#contacts').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-person]');
-  if (!b) return;
-  if (S.step === 'vcWho') { interrupt(); S.person = N.PEOPLE.find(p => p.id === b.dataset.person); return openChat(); }
-  if (S.step === 'vcContact' && b.dataset.person === S.person.id) tapTarget('vcContact', openChat);
-});
-$('#vcCam').addEventListener('click', () => tapTarget('vcCam', () => go('vcCall')));
-$('#vcEnd').addEventListener('click', () => tapTarget('vcCall', endCall));
-
-$('#mic').addEventListener('click', () => {
-  if (S.step === 'start') return;
+function orbTap() {
+  if (S.stage === 'searching' || S.stage === 'opening') return;
+  Voice.unlock();
+  if (S.stage === 'idle') { body.classList.remove('idle'); S.stage = 'ask'; panel(''); return say(GREETING); }
+  const wasListening = body.classList.contains('listening');
   interrupt(); S.silences = 0;
-  if (body.classList.contains('listening')) return setStatus('Boliye dabaiye');
+  if (wasListening) return setStatus(idleStatus());
   hear(++S.gen);
-});
-$('#showMe').addEventListener('click', () => { interrupt(); showMe(); });
+}
+$('#orb').addEventListener('click', orbTap);
+$('#floatOrb').addEventListener('click', () => (S.stage === 'done' ? closeApp() : orbTap()));
+$('#showMe').addEventListener('click', () => { interrupt(); showMeAction(); });
+$('#permAllow').addEventListener('click', allowPerm);
+$('#permDeny').addEventListener('click', denyPerm);
 
-// keyboard is only for testing on a computer without a mic
-function openKeyboard() { $('#kb').hidden = false; }
-$('#kbToggle').addEventListener('click', () => { $('#kb').hidden = !$('#kb').hidden; if (!$('#kb').hidden) $('#kbInput').focus(); });
+// typed input: only for testing on a computer without a mic
+$('#kbToggle').addEventListener('click', () => { const k = $('#kb'); k.hidden = !k.hidden; if (!k.hidden) $('#kbInput').focus(); });
 $('#kb').addEventListener('submit', (e) => {
   e.preventDefault();
   const v = $('#kbInput').value.trim();
-  if (!v || S.step === 'start') return;
+  if (!v) return;
   $('#kbInput').value = '';
+  Voice.unlock();
   interrupt();
-  bubble(v, 'user');
+  showHeard(v);
   handle([v]);
 });
 
-$('#startBtn').addEventListener('click', () => { Voice.unlock(); go('home'); });
+/* =================== start =================== */
+const GUIDE_LINES = [
+  "Theek hai, main 'Mujhe dikhao' button chalu karta hoon.",
+  "Iske liye mujhe doosre apps ke upar dikhne ki ijazat chahiye. 'Ijazat dein' dabaiye.",
+  "Ho gaya! Ab aap jis bhi page par hon, wahan 'Mujhe dikhao' ka peela button dikhega. Abhi us par dabaiye.",
+  'Accha, aapko ek peele rang ka gola dikh raha hai? Uske andar wale button par dabaiye.',
+  'Haan haan, wahi! Us par dabaiye.', 'Main aapke liye likh deta hoon.',
+];
+body.classList.add('idle');
+renderWelcome();
+setStatus(idleStatus());
+caption('');
+Voice.prefetch([GREETING, 'Main sun raha hoon, aaram se boliye.', 'Theek hai, copy. Kitne rupaye tak ki dekhoon?',
+  'Ji zaroor, bas ek minute dijiye. Main dekh kar batata hoon ki kaun kaun si available hain.',
+  'Aapko upar search ka dabba dikh raha hai? Us par dabaiye.']);
 
-// Warm up the lines almost every visit needs, so the voice starts without a pause.
-Voice.prefetch([
-  GREETING, 'Ji zaroor. Kaunsi cheez aur kitni chahiye?', 'Aur kuch chahiye, ya bas itna?',
-  'Main sun raha hoon, aaram se boliye.', 'Aur kya madad karoon? Boliye.',
-  'Bhugtaan aap khud chuniye, Cash on Delivery ya Online. Main PIN ya OTP kabhi nahi poochunga.',
-]);
+const tick = () => { const d = new Date(); $('#clock').textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+tick(); setInterval(tick, 20000);
 
-// environment checks
 (() => {
   const notes = [];
-  if (!SR) notes.push('Is browser mein awaaz pehchaan nahi hoti. Android ya computer par Google Chrome mein kholiye.');
+  if (!SR) notes.push('Is browser mein awaaz pehchaan nahi hoti. Google Chrome mein kholiye.');
   if (!window.isSecureContext) notes.push('Mic ke liye https ya localhost chahiye.');
-  if (notes.length) { $('#supportNote').hidden = false; $('#supportNote').textContent = notes.join(' '); openKeyboard(); }
+  if (notes.length) { $('#kb').hidden = false; setStatus(notes.join(' ')); }
 })();
 
 // for automated tests
-window.__basbolo = { S, handle, go, missingWords: () => [...Voice.missing] };
+window.__basbolo = { S, handle, missingWords: () => [...Voice.missing] };

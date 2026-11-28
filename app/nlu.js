@@ -286,6 +286,15 @@ export function understand(alternatives) {
   return { type: 'unknown', text: first };
 }
 
+// Just yes / no / enough, ignoring items and numbers in the sentence.
+export function yesNo(alternatives) {
+  const norms = (alternatives || []).map(normalize).filter(Boolean);
+  if (norms.some(n => anyPhrase(n, NO))) return 'no';
+  if (norms.some(n => anyPhrase(n, YES))) return 'yes';
+  if (norms.some(n => anyPhrase(n, ENOUGH))) return 'enough';
+  return null;
+}
+
 // Free-form action words used inside the store/payment steps.
 const ACTIONS = {
   fill: ['bhar do', 'bharo', 'likh do', 'likho', 'search', 'dhundho', 'dhoondho', 'khojo', 'भर दो', 'लिखो', 'ढूंढो'],
