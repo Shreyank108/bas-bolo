@@ -32,6 +32,7 @@ Web app that looks and feels like an Android app (phone frame on desktop, full s
 - `app/voice.js`: neural Swara voice via `/api/tts` + Roman→Devanagari dictionary; device voice fallback.
 - Tests: `node --test tests/*.test.js` (21 pass), `tests/e2e.py` 3 flows pass (also checks every spoken word has a Devanagari form).
 - Old grocery / video-call / learning-mode flows were removed (they are in git history, commit 40b8a61).
+- (29 Nov) Claude added, OPTIONAL: `app/api/brain.py` (`claude-opus-5-5`, effort low; op `turn` = structured JSON intent + Hinglish `say` + Devanagari `say_hi`; op `search` = web_search + strict `report_options` tool, ~15-20 s). Rules first in the browser, Claude only for what rules miss (`aiWorthy` in app.js). Docker: one `api` container (`api_server.py` routes /api/tts + /api/brain), key from `.env` (gitignored, never commit). Vercel: user must add ANTHROPIC_API_KEY in project env vars; `app/vercel.json` sets maxDuration. Without a key /api/brain returns 503 and the app uses rules + sample catalogue. Brave blocks speech recognition (app detects `navigator.brave`).
 - ⌨ button = typed test input, for computers without a mic.
 
 ## Not verified yet / known risks
@@ -44,7 +45,7 @@ Web app that looks and feels like an Android app (phone frame on desktop, full s
 Mobile-first **web app**, not an APK: an Android app can't run from `docker compose up`. Roadmap: Phase 2 = Android app with an AccessibilityService overlay that highlights buttons in real apps.
 
 ## Do NOT build
-Real Zepto/Blinkit integration, scraping, login, real payments, many languages, anything that needs an API key in the core flow.
+Real Zepto/Blinkit integration, scraping, login, real payments, many languages. An API key may only ever be OPTIONAL: the app must fully work without it (29 Nov, user approved Claude with fallback).
 
 ## Next tasks (in order)
 1. Run `docker compose up`, open http://localhost:8080 in Chrome, and fix anything broken.

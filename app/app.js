@@ -14,13 +14,14 @@ const GREETING = 'Namaste ji! Aaj main aapki kya seva kar sakta hoon?';
 
 const S = {
   stage: 'idle', gen: 0, lastSay: '', lastRate: 0.85, paused: false, fails: 0, silences: 0,
-  cat: null, budget: null, options: [], chosen: null, advised: false,
+  cat: null, budget: null, options: [], chosen: null, advised: false, best: null,
   mode: 'assistant', bz: 'home', step: null, hl: false, showMeOn: false, permOpen: false, firstHl: true,
   helped: 0, selfTaps: 0, praiseIdx: 0, idleTimer: null, lastWrong: 0,
 };
 
 /* =================== listening =================== */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const IS_BRAVE = !!navigator.brave; // Brave ships the API but blocks Google's speech service
 let rec = null;
 function stopListening() {
   if (rec) { try { rec.abort(); } catch { /* already stopped */ } rec = null; }
@@ -56,10 +57,10 @@ function listenOnce() {
 }
 
 /* =================== speaking =================== */
-async function speak(text, rate) {
+async function speak(text, rate, spoken) {
   stopListening();
   body.classList.add('speaking');
-  await Voice.speak(text, rate);
+  await Voice.speak(text, rate, spoken);
   body.classList.remove('speaking');
 }
 function interrupt() {
@@ -83,13 +84,14 @@ const idleStatus = () => (S.stage === 'idle' ? 'Mic dabaiye aur boliye' : 'Bolne
 
 /* =================== conversation core =================== */
 // `show`: a shorter line for the screen when the spoken sentence is long (people listen, they don't read)
-async function say(text, { listen = true, rate = 0.85, show = null } = {}) {
+// `speech`: exact Devanagari to read aloud (Claude's answers carry one)
+async function say(text, { listen = true, rate = 0.85, show = null, speech = null } = {}) {
   const g = ++S.gen;
   text = text.replace(/\s+/g, ' ').trim();
   S.lastSay = text; S.lastRate = rate;
   caption(show || text); setStatus('');
   clearTimeout(S.idleTimer);
-  await speak(text, rate);
+  await speak(text, rate, speech);
   if (g !== S.gen) return false;
   if (listen && !S.paused) hear(g); else setStatus(idleStatus());
   return true;
@@ -99,7 +101,7 @@ async function hear(g = ++S.gen) {
   if (g !== S.gen) return;
   setStatus(idleStatus());
   if (res.error) return onVoiceError(res.error);
-  S.silences = 0;
+  S.silences = 0; S.netRetried = false;
   showHeard(res.alts[0]);
   handle(res.alts);
 }
@@ -113,8 +115,12 @@ function onVoiceError(err) {
     return say('Jab tayyar hon, mic dabaiye aur boliye.', { listen: false });
   }
   if (err === 'network') {
+    // Chrome's speech service did not answer. Try once more quietly before saying anything.
+    if (!S.netRetried) { S.netRetried = true; return hear(); }
+    S.netRetried = false;
+    $('#kb').hidden = false;
     if (S.stage === 'ask' || S.stage === 'idle') showCats();
-    return say('Internet thoda dheema hai. Aap screen par dabaakar bhi aage badh sakte hain.', { listen: false });
+    return say(`Awaaz pehchaanne wali service se jud nahi paaya.${IS_BRAVE ? ' Brave mein ye nahi chalti, kripya Google Chrome mein kholiye.' : ''} Tab tak screen par dabaakar ya neeche likh kar aage badhiye.`, { listen: false });
   }
   if (err === 'not-allowed' || err === 'service-not-allowed') {
     $('#kb').hidden = false;
@@ -125,8 +131,72 @@ function onVoiceError(err) {
   setStatus(idleStatus());
 }
 
+/* =================== Claude (optional): understands anything, finds real products =================== */
+// Without ANTHROPIC_API_KEY on the server, /api/brain answers 503 and Bas Bolo uses its built-in rules.
+const AI = { ready: false };
+if (window.BASBOLO_AI !== 'off') fetch('api/brain').then(r => { AI.ready = r.ok; }).catch(() => {});
+async function ai(op, payload, ms = 15000) {
+  if (!AI.ready) return null;
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch('api/brain', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...payload }), signal: ctl.signal });
+    return r.ok ? await r.json() : null;
+  } catch { return null; } finally { clearTimeout(t); }
+}
+const brief = (o) => ({ id: o.id, brand: o.brand, title: o.title, spec: meta(o), price: o.price, rating: o.rating || 0, plus: o.strength || o.paper || '', minus: o.weakness || '' });
+async function think(alts) {
+  const g = ++S.gen; stopListening();
+  body.classList.add('thinking'); setStatus('Soch raha hoon…');
+  const r = await ai('turn', { stage: S.stage, heard: alts, product: S.cat?.name || '', budget: S.budget, options: S.options.map(brief), last_said: S.lastSay });
+  body.classList.remove('thinking'); setStatus(idleStatus());
+  return g === S.gen ? r : 'stale';
+}
+// Rules first (fast, safe); Claude only where the rules do not understand.
+function aiWorthy(u) {
+  if (S.stage === 'budget') return !['budget', 'want', 'no', 'quit'].includes(u.type);
+  if (S.stage === 'options') return ['askQuality', 'pictures', 'unknown'].includes(u.type);
+  if (S.stage === 'confirm') return false;
+  return ['unknownProduct', 'unknown'].includes(u.type);
+}
+const HOW_RE = /kaise|kese|book|order|mangwa|karna hai|karni hai|le lo|कैसे|बुक|ऑर्डर|मंगवा|करना है|करनी है|ले लो/i;
+const budgetOf = (r) => (r.budget_min || r.budget_max ? { min: r.budget_min || undefined, max: r.budget_max || undefined } : null);
+function applyAI(r, alts) {
+  switch (r.intent) {
+    case 'want': {
+      if (!r.product) return false;
+      const local = B.findCategory(r.product) || B.findCategory(r.search_query || '');
+      const name = r.product.toLowerCase();
+      const cat = local ? { ...local } : { id: 'ai', name, plural: name, search: r.search_query || r.product, emoji: r.emoji || '🛍️', options: [] };
+      Voice.learn(cat.name, r.product_hi);
+      want(cat, budgetOf(r));
+      return true;
+    }
+    case 'budget': if (!budgetOf(r)) return false; search(budgetOf(r)); return true;
+    case 'choose': {
+      const o = S.options.find(x => x.id === r.option_id);
+      if (!o) return false;
+      choose(o, HOW_RE.test(alts.join(' ')));
+      return true;
+    }
+    case 'ask': {
+      if (!r.say) return false;
+      const rec = S.options.find(x => x.id === r.recommend_id);
+      if (rec) { S.best = rec; S.advised = true; }
+      if (S.options.length >= 2) renderCompare();
+      say(r.say, { speech: r.say_hi || null });
+      return true;
+    }
+    case 'outOfScope': case 'unknown':
+      if (!r.say) return false;
+      say(r.say, { speech: r.say_hi || null });
+      return true;
+    default: return false; // yes / no / how / quit: the rules handle these
+  }
+}
+
 const STAGE_FOR_BRAIN = { idle: 'ask', ask: 'ask', budget: 'budget', options: 'options', confirm: 'confirm', guide: 'guide', done: 'ask' };
-function handle(alts) {
+async function handle(alts) {
   if (S.stage === 'searching' || S.stage === 'opening') return;
   if (S.stage === 'idle') { body.classList.remove('idle'); S.stage = 'ask'; panel(''); }
   const u = B.interpret(alts, STAGE_FOR_BRAIN[S.stage] || 'ask', { options: S.options, category: S.cat?.id });
@@ -140,6 +210,11 @@ function handle(alts) {
   if (S.stage === 'guide') return guideHear(u);
   if (u.type === 'repeat') return say(S.lastSay, { rate: 0.7 });
   if (u.type === 'frustration') return again('Koi baat nahi, aaram se. Main yahin hoon.', 0.75);
+  if (AI.ready && aiWorthy(u)) {
+    const r = await think(alts);
+    if (r === 'stale') return;
+    if (r && applyAI(r, alts)) return;
+  }
   if (S.stage === 'budget') return budgetHear(u);
   if (S.stage === 'options') return optionsHear(u);
   if (S.stage === 'confirm') return confirmHear(u);
@@ -178,40 +253,65 @@ function askHear(u) {
   return miss();
 }
 function want(cat, budget) {
-  S.cat = cat; S.fails = 0; S.advised = false; S.chosen = null; S.options = [];
+  S.cat = cat; S.fails = 0; S.advised = false; S.chosen = null; S.options = []; S.best = null;
   if (budget) return search(budget);
   S.stage = 'budget';
   renderWant();
   return say(`Theek hai, ${cat.name}. Kitne rupaye tak ki dekhoon?`);
 }
 
-/* =================== 2. budget, then look around =================== */
+/* =================== 2. budget, then look around (on the web, when Claude is on) =================== */
 function budgetHear(u) {
   if (u.type === 'budget') return search(u.budget);
   if (u.type === 'want') return want(u.category, u.budget);
   if (u.type === 'no' || u.type === 'quit') return endChat();
   return miss();
 }
+const COVERS = ['#1F4E8C', '#B23A2E', '#2E7D5B', '#7A4FB5'];
+function fromWeb(res) {
+  const opts = res.options.map((o, i) => {
+    const pages = /(\d{2,4})\s*(page|pg|पेज)/i.exec(`${o.spec} ${o.title}`);
+    const nameSay = o.name_say || `${o.brand} wali`;
+    Voice.learn(nameSay, o.name_hi);
+    return { id: `web${i}`, ai: true, brand: o.brand, title: o.title, spec: o.spec, price: o.price, rating: o.rating || 0,
+      strength: o.strength, weakness: o.weakness, paper: o.strength, nameSay, pages: pages ? +pages[1] : null, cover: COVERS[i % COVERS.length] };
+  });
+  S.best = opts[res.best_index] || opts[0];
+  return opts;
+}
 async function search(budget) {
   S.budget = budget; S.stage = 'searching'; S.fails = 0;
   renderSearching();
   body.classList.add('thinking');
   const t0 = Date.now();
+  const web = ai('search', { product: S.cat.name, query: S.cat.search, budget_min: budget?.min || 0, budget_max: budget?.max || 0 }, 45000);
   await say('Ji zaroor, bas ek minute dijiye. Main dekh kar batata hoon ki kaun kaun si available hain.', { listen: false, show: 'Ji zaroor, bas ek minute… dekh kar batata hoon.' });
+  const filler = setTimeout(() => {
+    if (S.stage === 'searching') say('Bas thoda sa aur. Alag alag dukaanon ke daam mila raha hoon.', { listen: false, show: 'Bas thoda sa aur… daam mila raha hoon.' });
+  }, 7000);
+  const res = await web;
+  clearTimeout(filler);
   await wait(Math.max(400, 3000 - (Date.now() - t0)));
   body.classList.remove('thinking');
-  if (S.stage === 'searching') showOptions();
+  if (S.stage !== 'searching') return;
+  if (res?.options?.length) return showOptions(fromWeb(res));
+  if (S.cat.options?.length) { S.best = null; return showOptions(B.withinBudget(S.cat, S.budget)); }
+  S.stage = 'ask'; panel('');
+  return say(`Maaf kijiye, abhi ${S.cat.name} ke daam nahi mil paaye. Thodi der baad phir koshish kijiye, ya kuch aur boliye.`);
 }
 const kaKi = () => (S.cat.id === 'pen' ? 'ka' : 'ki'); // "pack" is masculine
+const oname = (o) => o.nameSay || B.optionName(S.cat, o);
+const priceSay = (o) => `${o.price} rupaye ${o.ai ? 'mein' : kaKi()}`;
+const bestOpt = () => S.best || B.bestOf(S.options);
 const inBudget = (o) => !S.budget || S.budget.any || S.budget.cheap || (o.price >= (S.budget.min ?? 0) - 5 && o.price <= (S.budget.max ?? Infinity) + 5);
-function showOptions() {
-  S.options = B.withinBudget(S.cat, S.budget);
+function showOptions(opts) {
+  S.options = opts;
   S.stage = 'options'; S.fails = 0;
   renderOptions();
-  const parts = S.options.map(o => `${B.optionName(S.cat, o)}, ${o.price} rupaye ${kaKi()}`);
+  const parts = S.options.map(o => `${oname(o)}, ${priceSay(o)}`);
   const list = parts.length > 1 ? `${parts.slice(0, -1).join('. ')}. Aur ${parts[parts.length - 1]}.` : `${parts[0]}.`;
   const lead = S.options.every(inBudget) ? 'Mil gayi!' : 'Aapke budget mein theek wali nahi mili. Sabse paas ye hain:';
-  const found = S.options.length > 1 ? `${S.options.length} ${S.cat.plural} mili.` : `Ek ${S.cat.name} mili.`;
+  const found = S.options.length > 1 ? `${S.options.length} vikalp mile.` : 'Ek achha vikalp mila.';
   say(`${lead} Humare paas ${list} Kaunsi chahiye? Kuch poochhna ho to poochhiye.`, { show: `${S.options.every(inBudget) ? found : lead} Kaunsi chahiye?` });
 }
 
@@ -231,24 +331,24 @@ function optionsHear(u) {
   }
 }
 function reason(best, other) {
-  if (S.cat.id === 'notebook') {
+  if (S.cat.id === 'notebook' && best.gsm) {
     const plus = other.pages > best.pages ? 'mein page zyada hain' : other.price < best.price ? 'thodi sasti hai' : 'bhi theek hai';
     return `Dono alag alag company ki hain. ${best.brand} ki ${best.pages} page wali ka kaagaz mota hai, syahi peeche nahi aati, aur log ise 5 mein se ${best.rating} star dete hain. ${other.brand} wali ${plus}, par kaagaz patla hai. Achhi quality chahiye to ${best.pages} page wali lijiye.`;
   }
   return `Log ${best.brand} wali ko 5 mein se ${best.rating} star dete hain, aur ${other.brand} wali ko ${other.rating}. ${best.paper}. Meri salah hai ${best.brand} wali lijiye.`;
 }
 function advise(ref) {
-  const best = B.bestOf(S.options);
+  const best = bestOpt();
   const other = S.options.find(o => o !== best) || best;
   S.advised = true;
   renderCompare();
   const lead = !ref ? 'Meri salah suniye.' : ref === best ? 'Ji, bilkul sahi kaha.' : `Sach kahun to quality mein ${best.brand} wali behtar hai.`;
-  const short = `${ref ? lead : ''} Meri salah: ${B.optionName(S.cat, best)}. ${best.paper}.`.trim();
+  const short = `${ref ? lead : ''} Meri salah: ${oname(best)}. ${best.paper}.`.trim();
   say(`${lead} ${reason(best, other)} Main aapko dono ki tasveer dikha raha hoon.`, { show: short });
 }
 function choose(o, how) {
   S.chosen = o;
-  const name = `${B.optionName(S.cat, o)}, ${o.price} rupaye ${kaKi()}`;
+  const name = `${oname(o)}, ${priceSay(o)}`;
   if (how) return startGuide(`Ji zaroor. ${cap(name)}. Main aapko step by step le chalta hoon.`);
   S.stage = 'confirm';
   renderOptions();
@@ -448,23 +548,31 @@ window.addEventListener('resize', respot);
 document.addEventListener('scroll', respot, true);
 
 /* =================== drawings =================== */
+// Text from the web (via Claude) is never trusted as HTML.
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const isNotebook = (cat) => cat?.id === 'notebook' || /notebook|note book|register|copy/i.test(`${cat?.search} ${cat?.name}`);
 function art(o, cat = S.cat) {
   const c = o.cover;
   const font = 'font-family="system-ui,sans-serif"';
-  if (cat.id === 'notebook') {
+  const brand = esc(String(o.brand).toUpperCase().slice(0, 12));
+  if (isNotebook(cat)) {
     const holes = [24, 42, 60, 78, 96, 114, 132].map(y => `<circle cx="21" cy="${y}" r="2.6" fill="#fff" fill-opacity=".75"/>`).join('');
-    return `<svg viewBox="0 0 120 150" aria-hidden="true"><rect x="12" y="8" width="96" height="134" rx="9" fill="${c}"/><rect x="12" y="8" width="17" height="134" rx="6" fill="#000" fill-opacity=".2"/>${holes}<rect x="38" y="30" width="60" height="42" rx="7" fill="#fff"/><text x="68" y="48" text-anchor="middle" ${font} font-size="11" font-weight="800" fill="${c}">${o.brand.toUpperCase()}</text><text x="68" y="63" text-anchor="middle" ${font} font-size="9.5" font-weight="600" fill="#555">${o.pages} pages</text><path d="M40 98h56M40 108h56M40 118h36" stroke="#fff" stroke-opacity=".35" stroke-width="3.5" stroke-linecap="round"/></svg>`;
+    return `<svg viewBox="0 0 120 150" aria-hidden="true"><rect x="12" y="8" width="96" height="134" rx="9" fill="${c}"/><rect x="12" y="8" width="17" height="134" rx="6" fill="#000" fill-opacity=".2"/>${holes}<rect x="36" y="30" width="64" height="42" rx="7" fill="#fff"/><text x="68" y="48" text-anchor="middle" ${font} font-size="${brand.length > 8 ? 8.5 : 11}" font-weight="800" fill="${c}">${brand}</text><text x="68" y="63" text-anchor="middle" ${font} font-size="9.5" font-weight="600" fill="#555">${o.pages ? `${o.pages} pages` : 'notebook'}</text><path d="M40 98h56M40 108h56M40 118h36" stroke="#fff" stroke-opacity=".35" stroke-width="3.5" stroke-linecap="round"/></svg>`;
   }
-  if (cat.id === 'pen') {
+  if (cat?.id === 'pen' && o.count) {
     const n = Math.min(o.count, 5);
     const pens = Array.from({ length: n }, (_, i) => { const x = 60 - (n - 1) * 5.5 + i * 11; return `<rect x="${x - 3}" y="30" width="6" height="58" rx="3" fill="${c}"/><path d="M${x - 3} 88h6l-3 8z" fill="#333"/>`; }).join('');
-    return `<svg viewBox="0 0 120 150" aria-hidden="true"><rect x="18" y="12" width="84" height="128" rx="12" fill="${c}"/><rect x="27" y="22" width="66" height="82" rx="9" fill="#fff" fill-opacity=".94"/>${pens}<text x="60" y="124" text-anchor="middle" ${font} font-size="12" font-weight="800" fill="#fff">${o.brand.toUpperCase()}</text></svg>`;
+    return `<svg viewBox="0 0 120 150" aria-hidden="true"><rect x="18" y="12" width="84" height="128" rx="12" fill="${c}"/><rect x="27" y="22" width="66" height="82" rx="9" fill="#fff" fill-opacity=".94"/>${pens}<text x="60" y="124" text-anchor="middle" ${font} font-size="12" font-weight="800" fill="#fff">${brand}</text></svg>`;
   }
-  return `<svg viewBox="0 0 120 150" aria-hidden="true"><path d="M24 30h72l6 110H18z" fill="${c}"/><rect x="24" y="16" width="72" height="18" rx="4" fill="#000" fill-opacity=".25"/><circle cx="60" cy="78" r="23" fill="#fff" fill-opacity=".92"/><path d="M50 86c0-14 10-22 22-22-1 13-9 22-22 22zm0 0 12-12" stroke="#2E7D5B" stroke-width="3" fill="#3E9B6E" stroke-linecap="round"/><text x="60" y="124" text-anchor="middle" ${font} font-size="10.5" font-weight="800" fill="#fff">${o.brand.toUpperCase()}</text></svg>`;
+  if (cat?.id === 'tea') {
+    return `<svg viewBox="0 0 120 150" aria-hidden="true"><path d="M24 30h72l6 110H18z" fill="${c}"/><rect x="24" y="16" width="72" height="18" rx="4" fill="#000" fill-opacity=".25"/><circle cx="60" cy="78" r="23" fill="#fff" fill-opacity=".92"/><path d="M50 86c0-14 10-22 22-22-1 13-9 22-22 22zm0 0 12-12" stroke="#2E7D5B" stroke-width="3" fill="#3E9B6E" stroke-linecap="round"/><text x="60" y="124" text-anchor="middle" ${font} font-size="10.5" font-weight="800" fill="#fff">${brand}</text></svg>`;
+  }
+  // anything else: a product box with the product's emoji and the brand
+  return `<svg viewBox="0 0 120 150" aria-hidden="true"><rect x="14" y="10" width="92" height="130" rx="18" fill="${c}"/><rect x="24" y="22" width="72" height="72" rx="16" fill="#fff" fill-opacity=".94"/><text x="60" y="72" text-anchor="middle" font-size="38">${esc(cat?.emoji || '🛍️')}</text><text x="60" y="122" text-anchor="middle" ${font} font-size="${brand.length > 8 ? 9 : 11}" font-weight="800" fill="#fff">${brand}</text></svg>`;
 }
 const tint = (o) => `${o.cover}17`;
-const stars = (o) => `<span class="rating${o.rating < 4 ? ' low' : ''}">${o.rating}<svg class="ic"><use href="#i-star"/></svg></span>`;
-const meta = (o) => (o.pages ? `${o.pages} page · ${o.gsm} GSM kaagaz` : o.count ? `${o.count} pen ka pack` : `${o.grams} gram`);
+const stars = (o) => (o.rating ? `<span class="rating${o.rating < 4 ? ' low' : ''}">${o.rating}<svg class="ic"><use href="#i-star"/></svg></span>` : '');
+const meta = (o) => (o.spec ? o.spec : o.pages ? `${o.pages} page · ${o.gsm} GSM kaagaz` : o.count ? `${o.count} pen ka pack` : `${o.grams} gram`);
 const mrp = (o) => Math.round(o.price * 1.2 / 5) * 5;
 
 /* =================== assistant panels =================== */
@@ -475,38 +583,40 @@ function renderWelcome() {
 function renderWant() {
   const c = S.cat;
   const chips = c.id === 'tea' ? [['100 tak', { max: 100 }], ['100 se 150', { min: 100, max: 150 }], ['Koi bhi', { any: true }]]
-    : [['50 tak', { max: 50 }], ['50 se 100', { min: 50, max: 100 }], ['Koi bhi', { any: true }]];
-  panel(`<div class="want"><span class="want-ic">${c.emoji}</span><b>${cap(c.name)}</b><small>Kitne rupaye tak?</small><div class="chips">${chips.map(([t, b]) => `<button data-budget='${JSON.stringify(b)}'>${t.replace(/\d+/g, '₹$&')}</button>`).join('')}</div></div>`);
+    : c.id === 'ai' ? [['Kam daam wali', { cheap: true }], ['Achhi quality', { any: true }]]
+      : [['50 tak', { max: 50 }], ['50 se 100', { min: 50, max: 100 }], ['Koi bhi', { any: true }]];
+  panel(`<div class="want"><span class="want-ic">${esc(c.emoji)}</span><b>${esc(cap(c.name))}</b><small>Kitne rupaye tak?</small><div class="chips">${chips.map(([t, b]) => `<button data-budget='${JSON.stringify(b)}'>${t.replace(/\d+/g, '₹$&')}</button>`).join('')}</div></div>`);
 }
 function renderSearching() {
-  panel(`<div class="searching"><p class="s-title"><i></i>Dukaanon mein dekh raha hoon…</p>
+  panel(`<div class="searching"><p class="s-title"><i></i>${AI.ready ? 'Online dukaanon mein dekh raha hoon…' : 'Dukaanon mein dekh raha hoon…'}</p>
     <div class="skel"><b></b><div><em></em><em></em><em></em><em></em></div></div>
     <div class="skel"><b></b><div><em></em><em></em><em></em><em></em></div></div>
-    <div class="stores"><span>Bazaar</span><span>Pados ki dukaan</span><span>Mandi Online</span></div></div>`);
-  [...document.querySelectorAll('.stores span')].forEach((s, i) => setTimeout(() => s.classList.add('ok'), 700 + i * 750));
+    <div class="stores"><span>Dukaanein</span><span>Daam</span><span>Rating</span><span>Salah</span></div></div>`);
+  const step = AI.ready ? 3500 : 750;
+  [...document.querySelectorAll('.stores span')].forEach((s, i) => setTimeout(() => s.classList.add('ok'), 700 + i * step));
 }
 function renderOptions() {
-  const best = S.advised ? B.bestOf(S.options) : null;
-  const label = `${S.options.length} ${S.cat.plural} mili`;
+  const best = S.advised ? bestOpt() : null;
+  const label = `${S.options.length} vikalp${S.options.some(o => o.ai) ? ' · online daam' : ''}`;
   panel(`<p class="opt-label">${label}</p>` + S.options.map(o => `
     <button class="opt${o === best ? ' best' : ''}${o === S.chosen ? ' chosen' : ''}" data-opt="${o.id}">
       ${o === best ? '<span class="badge"><svg class="ic"><use href="#i-sparkle"/></svg>Bas Bolo ki salah</span>' : ''}
       <span class="art" style="background:${tint(o)}">${art(o)}</span>
-      <span class="o-info"><span class="o-brand">${o.brand}</span><span class="o-title">${o.title}</span><span class="o-meta">${meta(o)}</span>
+      <span class="o-info"><span class="o-brand">${esc(o.brand)}</span><span class="o-title">${esc(o.title)}</span><span class="o-meta">${esc(meta(o))}</span>
       <span class="o-row"><span class="o-price">₹${o.price}</span>${stars(o)}</span></span>
     </button>`).join(''));
 }
 function renderCompare() {
-  const best = B.bestOf(S.options);
+  const best = bestOpt();
   const two = [best, ...S.options.filter(o => o !== best)].slice(0, 2);
   panel(`<p class="opt-label">Aamne saamne</p><div class="compare">${two.map(o => `
     <button class="cmp${o === best ? ' best' : ''}" data-opt="${o.id}">
       ${o === best ? '<span class="badge"><svg class="ic"><use href="#i-sparkle"/></svg>Salah</span>' : ''}
       <span class="art" style="background:${tint(o)}">${art(o)}</span>
-      <h5>${o.brand}<br><small>${meta(o).split(' · ')[0]}</small></h5>
+      <h5>${esc(o.brand)}<br><small>${esc(meta(o).split(' · ')[0])}</small></h5>
       ${o.gsm ? `<div class="paper${o.gsm < 60 ? ' thin' : ''}"></div>` : ''}
-      <dl>${o.gsm ? `<dt>Kaagaz</dt><dd>${o.gsm < 60 ? 'Patla' : 'Mota'}</dd>` : ''}<dt>Rating</dt><dd>${o.rating} ★</dd><dt>Daam</dt><dd>₹${o.price}</dd></dl>
-      <p class="note">${o.paper}</p>
+      <dl>${o.gsm ? `<dt>Kaagaz</dt><dd>${o.gsm < 60 ? 'Patla' : 'Mota'}</dd>` : ''}${o.rating ? `<dt>Rating</dt><dd>${o.rating} ★</dd>` : ''}<dt>Daam</dt><dd>₹${o.price}</dd></dl>
+      ${o.ai ? `<p class="note">＋ ${esc(o.strength)}<br>− ${esc(o.weakness)}</p>` : `<p class="note">${esc(o.paper)}</p>`}
     </button>`).join('')}</div>`);
 }
 function renderHandoff() {
@@ -515,11 +625,11 @@ function renderHandoff() {
 function renderDone() {
   const o = S.chosen;
   panel(`<div class="done-card"><div class="tick"><svg class="ic"><use href="#i-check"/></svg></div>
-    <h3>Order ke aakhri kadam tak!</h3><p>${o ? `${o.title} · ₹${o.price}` : ''}</p>
+    <h3>Order ke aakhri kadam tak!</h3><p>${o ? `${esc(o.title)} · ₹${o.price}` : ''}</p>
     <div class="stats"><span>${S.selfTaps} kadam khud</span><span>Mujhe dikhao: ${S.helped}</span><span>PIN: kabhi nahi</span></div></div>`);
 }
 function showCats() {
-  panel(`<div class="cats">${B.CATALOG.map(c => `<button class="cat" data-cat="${c.id}"><i>${c.emoji}</i>${cap(c.name)}</button>`).join('')}</div><p class="hint">Jo chahiye, uski tasveer par dabaiye</p>`);
+  panel(`<div class="cats">${B.CATALOG.map(c => `<button class="cat" data-cat="${c.id}"><i>${c.emoji}</i>${cap(c.name)}</button>`).join('')}</div><p class="hint">Jo chahiye, uski tasveer par dabaiye${AI.ready ? ', ya kuch aur boliye' : ''}</p>`);
 }
 
 /* =================== Bazaar (made-up shopping app) =================== */
@@ -537,22 +647,22 @@ async function typeQuery(text) {
   for (const ch of text) { q.textContent += ch; await wait(110); }
 }
 function renderResults(show) {
-  const opts = show ? S.cat.options : [];
+  const opts = !show ? [] : S.cat.options?.includes(S.chosen) ? S.cat.options : S.options;
   $('#bzCount').textContent = show ? `"${S.cat.search}" ke ${opts.length} nateeje` : '';
   $('#bzResults').innerHTML = opts.map(o => `
     <button class="bz-res" id="res-${o.id}">
       <span class="art" style="background:${tint(o)}">${art(o)}</span>
-      <span><span class="t">${o.title}</span><span class="m">${meta(o)}</span>${stars(o)}<span class="p">₹${o.price}<s>₹${mrp(o)}</s></span></span>
+      <span><span class="t">${esc(o.title)}</span><span class="m">${esc(meta(o))}</span>${stars(o)}<span class="p">₹${o.price}<s>₹${mrp(o)}</s></span></span>
     </button>`).join('');
 }
 function renderProduct(o) {
   $('#bzPImg').style.background = `linear-gradient(to bottom, ${tint(o)}, ${o.cover}08)`;
   $('#bzPImg').innerHTML = art(o);
   const off = Math.round((1 - o.price / mrp(o)) * 100);
-  $('#bzPInfo').innerHTML = `<span class="brand-l">${o.brand.toUpperCase()}</span><h2>${o.title}</h2>${stars(o)} <small style="color:#6B6C75">${o.reviews.toLocaleString('en-IN')} reviews</small>
+  $('#bzPInfo').innerHTML = `<span class="brand-l">${esc(String(o.brand).toUpperCase())}</span><h2>${esc(o.title)}</h2>${stars(o)} ${o.reviews ? `<small style="color:#6B6C75">${o.reviews.toLocaleString('en-IN')} reviews</small>` : ''}
     <div class="price-row"><b>₹${o.price}</b><s>₹${mrp(o)}</s><em>${off}% chhoot</em></div>
     <div class="deliv"><svg class="ic"><use href="#i-truck"/></svg>Kal tak muft delivery</div>
-    <ul><li>${meta(o)}</li><li>${o.paper}</li><li>7 din mein wapsi</li></ul>`;
+    <ul><li>${esc(meta(o))}</li><li>${esc(o.paper || o.strength || '')}</li><li>7 din mein wapsi</li></ul>`;
   $('#bzAdd').hidden = false; $('#bzGoCart').hidden = true;
 }
 function addToCart() {
@@ -563,7 +673,7 @@ function addToCart() {
 }
 function renderCart() {
   const o = S.chosen;
-  $('#bzCartBody').innerHTML = `<div class="bz-block"><div class="bz-item"><span class="art" style="background:${tint(o)}">${art(o)}</span><span><span class="t">${o.title}</span><br><span class="bz-qty">− 1 +</span></span><b>₹${o.price}</b></div></div>
+  $('#bzCartBody').innerHTML = `<div class="bz-block"><div class="bz-item"><span class="art" style="background:${tint(o)}">${art(o)}</span><span><span class="t">${esc(o.title)}</span><br><span class="bz-qty">− 1 +</span></span><b>₹${o.price}</b></div></div>
     <div class="bz-block"><h6>Bill</h6><div class="bz-bill"><span>Saaman</span><span>₹${mrp(o)}</span><span>Chhoot</span><span class="free">−₹${mrp(o) - o.price}</span><span>Delivery</span><span class="free">Muft</span><span class="tot">Kul</span><span class="tot">₹${o.price}</span></div></div>`;
   $('#bzCartTotal').textContent = `₹${o.price}`;
   setBz('cart');
@@ -571,7 +681,7 @@ function renderCart() {
 function renderCheckout() {
   const o = S.chosen;
   $('#bzCheckoutBody').innerHTML = `<div class="bz-block"><h6>Pata</h6><div class="bz-addr"><svg class="ic"><use href="#i-pin"/></svg><div><b>Ghar</b><span>12, Shanti Nagar, Gali no. 3, 110001</span></div></div></div>
-    <div class="bz-block"><h6>Delivery</h6><div class="bz-addr"><svg class="ic"><use href="#i-truck"/></svg><div><b>Kal tak</b><span>${o.title} · ₹${o.price}</span></div></div></div>
+    <div class="bz-block"><h6>Delivery</h6><div class="bz-addr"><svg class="ic"><use href="#i-truck"/></svg><div><b>Kal tak</b><span>${esc(o.title)} · ₹${o.price}</span></div></div></div>
     <div class="bz-block bz-paylist"><h6>Payment</h6><div><i></i>Cash on Delivery</div><div><i></i>UPI</div></div>`;
 }
 
@@ -654,6 +764,7 @@ tick(); setInterval(tick, 20000);
 (() => {
   const notes = [];
   if (!SR) notes.push('Is browser mein awaaz pehchaan nahi hoti. Google Chrome mein kholiye.');
+  else if (IS_BRAVE) notes.push('Brave mein awaaz pehchaan nahi chalti. Google Chrome mein kholiye.');
   if (!window.isSecureContext) notes.push('Mic ke liye https ya localhost chahiye.');
   if (notes.length) { $('#kb').hidden = false; setStatus(notes.join(' ')); }
 })();

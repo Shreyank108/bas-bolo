@@ -13,6 +13,7 @@ os.makedirs(SHOTS, exist_ok=True)
 FAKE = r"""
 window.__spoken = [];
 window.BASBOLO_TTS = 'browser'; // no neural voice service in tests: use the (fake) device voice
+window.BASBOLO_AI = 'off';      // the scripted flows test the built-in rules; Claude answers vary
 const synthFake = {
   speak(u) { window.__spoken.push(u.text); setTimeout(() => u.onend && u.onend(), 20); },
   cancel() {}, getVoices() { return [{ lang: 'hi-IN', name: 'Google हिन्दी' }]; }, onvoiceschanged: null,
@@ -45,7 +46,8 @@ with sync_playwright() as p:
     page.add_init_script(FAKE)
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
-    page.on('console', lambda m: m.type == 'error' and errors.append(m.text) if 'fonts' not in (m.location or {}).get('url', '') else None)
+    # fonts may be blocked offline; /api/* is absent on a plain static server (the app then uses its rules)
+    page.on('console', lambda m: m.type == 'error' and errors.append(m.text) if not any(k in (m.location or {}).get('url', '') for k in ('fonts', '/api/')) else None)
     page.goto(URL)
 
     # what Bas Bolo last said (Roman, as on screen); the voice itself gets the Devanagari version

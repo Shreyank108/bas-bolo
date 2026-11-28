@@ -57,6 +57,8 @@ const DICT = {
   seva: 'सेवा', si: 'सी', spiral: 'स्पाइरल', star: 'स्टार', step: 'स्टेप', sundar: 'सुंदर', suniye: 'सुनिए',
   swaad: 'स्वाद', syahi: 'स्याही', taaki: 'ताकि', tak: 'तक', tez: 'तेज़', thodi: 'थोड़ी', uske: 'उसके', wale: 'वाले',
   wali: 'वाली', woh: 'वो', yahin: 'यहीं', zaroorat: 'ज़रूरत', zyada: 'ज़्यादा',
+  baad: 'बाद', badhiye: 'बढ़िए', brave: 'ब्रेव', chalti: 'चलती', der: 'देर', dukaanon: 'दुकानों', kam: 'कम', mile: 'मिले',
+  paaye: 'पाए', payment: 'पेमेंट', pehchaanne: 'पहचानने', sa: 'सा', service: 'सर्विस', soch: 'सोच', tab: 'तब', vikalp: 'विकल्प',
   // made-up brands in the demo catalogue
   assam: 'असम', bazaar: 'बाज़ार', chuski: 'चुस्की', gold: 'गोल्ड', kalam: 'कलम', lekhni: 'लेखनी', likho: 'लिखो',
   rekha: 'रेखा', sahyadri: 'सह्याद्रि', saral: 'सरल', sulekh: 'सुलेख',
@@ -64,8 +66,21 @@ const DICT = {
 
 export const missing = new Set(); // words with no Devanagari yet (checked by the e2e test)
 
+// Phrases learnt at run time (product and option names from Claude, with their Devanagari form).
+const PHRASES = [];
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function learn(roman, hindi) {
+  if (!roman || !hindi || /[A-Za-z]/.test(hindi)) return;
+  const r = roman.toLowerCase().trim();
+  if (PHRASES.some(p => p[0] === r)) return;
+  PHRASES.push([r, hindi.trim()]);
+  PHRASES.sort((a, b) => b[0].length - a[0].length);
+}
+
 export function toDevanagari(text) {
-  return String(text)
+  let s = String(text);
+  for (const [r, hindi] of PHRASES) s = s.replace(new RegExp(`(^|[^A-Za-z])${escRe(r)}(?![A-Za-z])`, 'gi'), `$1${hindi}`);
+  return s
     .replace(/\(([^)]*)\)/g, ', $1,')
     .replace(/['"“”]/g, '')
     .replace(/[A-Za-z]+/g, (w) => {
@@ -139,10 +154,11 @@ export function stop() {
 }
 
 // Resolves when the sentence has been spoken (or stopped).
-export function speak(text, rate = 0.85) {
+// `spoken`: an exact Devanagari version to read aloud (Claude's answers come with one).
+export function speak(text, rate = 0.85, spoken = null) {
   stop();
   const my = ++token;
-  const dev = toDevanagari(text);
+  const dev = toDevanagari(spoken || text);
   return new Promise((resolve) => {
     let done = false;
     const finish = () => { if (done) return; done = true; if (finishCurrent === finish) finishCurrent = null; resolve(); };

@@ -12,18 +12,30 @@ docker compose up
 
 Open **http://localhost:8080** in **Google Chrome** (desktop or Android) and allow the microphone.
 
-- No API keys and no environment variables are needed.
-- Two containers start: `web` (nginx serving the app) and `tts` (a natural Hindi voice, see below).
+- Two containers start: `web` (nginx serving the app) and `api` (natural Hindi voice + Claude understanding).
 - Optional: `PORT=3000 docker compose up` to use another port.
-- Without Docker: serve the `app/` folder with any static server, e.g. `python3 -m http.server 8080 -d app`. Everything works; the app then speaks with the device's own Hindi voice.
+- Without Docker: serve the `app/` folder with any static server, e.g. `python3 -m http.server 8080 -d app`. Everything works with the device's own Hindi voice and the built-in rules.
+
+### Environment variables
+
+| Variable | Needed? | What it does |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Optional | Turns on Claude (`claude-opus-5-5`): Bas Bolo understands any product or question, and searches the web for real products and current prices in India. Put it in a `.env` file next to `docker-compose.yml` (see `.env.example`); on Vercel, add it under Project → Settings → Environment Variables. |
+| `PORT` | Optional | Host port for the web app (default 8080). |
+
+**Without a key, nothing breaks:** `docker compose up` still starts the full app, which then uses its built-in Hinglish rules and a small sample catalogue (copy, pen, chai patti).
+
+### How the understanding works
+
+Rules first, Claude second. Yes/no, numbers, budgets, "ruko", "wapas", PIN/OTP and every step inside the shopping app are handled by fast rules in the browser ([app/brain.js](app/brain.js)). Only what the rules don't understand goes to Claude ([app/api/brain.py](app/api/brain.py)): a product they name ("ghar ki chappal"), an open question ("baarish mein phislegi to nahi?"), or something out of scope. During "bas ek minute dijiye", Claude uses web search to find 2–3 real products within the budget, with typical prices, ratings, one plus and one minus each. Claude's answers come back in Roman Hinglish for the screen and in Devanagari for the voice. Safety does not depend on the model: the app itself never asks for a PIN or OTP and never pays.
 
 ### The voice
 
-Bas Bolo speaks with **Swara**, a natural neural Hindi voice (`hi-IN-SwaraNeural`), through the open-source [`edge-tts`](https://github.com/rany2/edge-tts) package. It uses Microsoft Edge's free read-aloud service, so no key is needed. The service lives in [app/api/tts.py](app/api/tts.py). It runs as the `tts` container under Docker and as a serverless function on Vercel.
+Bas Bolo speaks with **Swara**, a natural neural Hindi voice (`hi-IN-SwaraNeural`), through the open-source [`edge-tts`](https://github.com/rany2/edge-tts) package. It uses Microsoft Edge's free read-aloud service, so no key is needed. The service lives in [app/api/tts.py](app/api/tts.py). It runs in the `api` container under Docker and as a serverless function on Vercel.
 Every sentence is turned into Devanagari before it is spoken ([app/voice.js](app/voice.js)), because Hindi voices read Roman Hinglish like English. The screen keeps the Roman text.
 If the voice service can't be reached, the app falls back to the best Hindi voice on the device.
 
-> **Why Chrome?** Bas Bolo uses the browser's Web Speech API (`hi-IN`). Speech recognition works in Chrome and Edge, not Firefox.
+> **Why Chrome?** Bas Bolo uses the browser's Web Speech API (`hi-IN`). Speech recognition works in Chrome and Edge, not Firefox or Brave (Brave blocks Google's speech service; the app says so).
 > **Why localhost or https?** Browsers only allow the microphone on secure pages. On a phone, open the deployed https link, not `http://192.168.x.x`.
 > **No mic?** Tap ⌨ (top right) to type what you would say. That box is only for testing.
 
@@ -67,9 +79,9 @@ The shopping app ("Bazaar") and the brands are made up for the demo. Bas Bolo it
 
 ## Honest limits of this prototype
 
-- **The shopping app is a mock** and the catalogue is sample data (copy, pen, chai patti). Real stores have no public API for this. Phase 2 is an Android app with an AccessibilityService overlay that rings buttons inside real apps; the floating bubble and permission step here show how that will feel.
+- **The shopping app is a mock.** With a Claude key, the products, prices and ratings shown are found on the web at that moment (typical prices; a real store may differ). Without a key they come from a small sample catalogue. Real stores have no public API for placing orders. Phase 2 is an Android app with an AccessibilityService overlay that rings buttons inside real apps; the floating bubble and permission step here show how that will feel.
 - **Bas Bolo never places real orders or touches payments.** This is deliberate.
-- **Understanding is rule-based**, tuned for this flow. Open-ended questions outside it get an honest "abhi main sirf … dhoondh sakta hoon".
+- **Without a key, understanding is rule-based**, tuned for this flow, and anything else gets an honest "abhi main sirf … dhoondh sakta hoon". With a key, Claude handles open requests; each answer takes about 2–4 seconds and a web search about 15–20 seconds.
 - **Speech recognition is Google's, through Chrome,** so it needs internet.
 
 ## Downstream dependencies
@@ -78,8 +90,8 @@ The shopping app ("Bazaar") and the brands are made up for the demo. Bas Bolo it
 |---|---|---|
 | Speech-to-text | Chrome Web Speech API (Google, hi-IN) | Sarvam / Bhashini / AI4Bharat IndicConformer for dialects and offline use |
 | Text-to-speech | Neural hi-IN Swara voice via `edge-tts` (free, unofficial Microsoft Edge read-aloud service); browser `speechSynthesis` as fallback | A licensed natural Indic TTS (Sarvam Bulbul, Azure, AI4Bharat) |
-| Understanding | Rule-based Hinglish matcher (`app/brain.js`, `app/nlu.js`), no model needed | Small LLM for open-ended questions, rules kept for safety |
-| Products and prices | Mock catalogue | Partner catalogue / price APIs |
+| Understanding | Rules in the browser (`app/brain.js`, `app/nlu.js`) + Claude Opus 5.5 (Anthropic API) for open requests and questions | Same split; fine-tuned Indic model for dialects |
+| Products and prices | Claude web search (with key) or sample catalogue (without) | Partner catalogue / price APIs (ONDC, retailer feeds) |
 | Guiding inside real apps | Mock shopping app + floating helper | Android AccessibilityService overlay |
 
 ## Project structure
@@ -92,12 +104,14 @@ app/              web app (served by nginx)
   brain.js        what the person means: product, budget, choice, quality question (pure functions)
   nlu.js          shared Hinglish / Devanagari helpers (normalize, yes/no, blocklist)
   voice.js        speaking: neural voice, Devanagari conversion, device fallback
-  api/tts.py      voice service (Vercel function / Docker "tts" container)
+  api/tts.py      voice service (Vercel function / Docker "api" container)
+  api/brain.py    Claude: understanding + web search for real products (Vercel function / Docker "api" container)
   manifest.webmanifest, icon*.png   install as an app
 tests/
   brain.test.js, nlu.test.js   node --test tests/*.test.js
   e2e.py          the whole conversation in real Chrome with a scripted microphone
-docker-compose.yml, Dockerfile, tts.Dockerfile, nginx.conf
+api_server.py     Docker: one server for /api/tts and /api/brain
+docker-compose.yml, Dockerfile, api.Dockerfile, nginx.conf, .env.example
 ```
 
 ## Tests
