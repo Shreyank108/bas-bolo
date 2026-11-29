@@ -47,6 +47,26 @@ If the voice service can't be reached, the app falls back to the best Hindi voic
 
 ## Core flow (try it)
 
+The home screen shows three ready flows next to the big mic. Tap one, or just say it. All three work without any API key.
+
+| Card | Say | What happens |
+|---|---|---|
+| 🍅 Sabzi mangwaiye | "Ek kilo tamatar chahiye" | Price table across three shops → cheapest shop's app opens → guided to checkout, stops before payment |
+| 📹 Pote ko video call | "Raju ko video call karni hai" | The made-up "Baat-Cheet" calling app opens → find Raju → camera button (not the phone one) → call → red button to end |
+| 📒 Copy khareediye | "Notebook mangwaani thi" | Budget → options → quality advice → guided order |
+
+The video call shows that Bas Bolo is not a shopping app: the same guide (voice + floating helper + "Mujhe dikhao" ring) works in any app.
+
+**1. Sabzi, compared across three shops** (the Round 1 story)
+
+> **You:** "Mummy ko tamatar chahiye" → *"Theek hai, tamatar. Kitna chahiye?"*
+> **You:** "Dedh kilo" → *"Ji zaroor, bas ek minute. Teen dukaanon mein daam dekh raha hoon."* → price table: Jhatpat ₹30 (10 min), Turant ₹36, Pados ki Dukaan ₹39
+> *"Jhatpat par sabse sasta hai… Kya main Jhatpat kholoon?"* → **You:** "Haan" → the Jhatpat app opens, search typed for you → the right box → cart → checkout → **stops before payment**.
+
+Shop names and prices are made-up sample data (marked "namuna daam" and "DEMO" in the app).
+
+**2. Anything else: budget, honest advice, then the guide**
+
 > **Bas Bolo:** *"Namaste ji! Aaj main aapki kya seva kar sakta hoon?"*
 > **You:** "Notebook mangwaani thi" → *"Theek hai, copy. Kitne rupaye tak ki dekhoon?"*
 > **You:** "50-60 rupaye ki" → *"Ji zaroor, bas ek minute dijiye…"* → two options: Lekhni 100 pages ₹50, Sahyadri 200 pages ₹55
@@ -56,14 +76,15 @@ If the voice service can't be reached, the app falls back to the best Hindi voic
 > **You:** "Samajh nahi aa raha" → Bas Bolo asks for the "display over other apps" permission → the **Mujhe dikhao** button appears → tap it → yellow ring on the search box
 > **You:** "Achha, ye wala na?" → *"Haan haan, wahi!"* → search (typed for you) → product → add to cart → cart → checkout → **stops before payment**.
 
-The shopping app ("Bazaar") and the brands are made up for the demo. Bas Bolo itself only talks and points; the person makes every tap.
+The shopping app ("Bazaar", or the shop chosen for sabzi) is a demo, labelled DEMO; the overlay-permission dialog is labelled "Phase 2 preview". Bas Bolo itself only talks and points; the person makes every tap.
 
 ## What's inside
 
 | Feature | How it works |
 |---|---|
 | Hindi voice in and out | `SpeechRecognition` hi-IN, `continuous: false`, `interimResults: true`, `maxAlternatives: 5`. Speech: neural Swara voice at -12% speed, device voice as fallback. Never listens while speaking |
-| Hinglish + Devanagari | "notebook mangwaani thi", "नोटबुक मंगवानी थी", "50-60 rs ki", "pachaas saath", "100 tak", "koi bhi" |
+| Hinglish + Devanagari | "mummy ko tamatar chahiye", "डेढ़ किलो टमाटर", "notebook mangwaani thi", "50-60 rs ki", "pachaas saath", "100 tak", "koi bhi" |
+| Price comparison | Sabzi: the same item at three shops, cheapest first, with delivery time; "kaunsi dukaan achhi hai?" gets a reason |
 | A real conversation | Budget → options in budget → answers "kaunsi achhi hai?" with reasons (paper, rating) → choice by price, pages, brand or "pehli / doosri" |
 | Never guesses | A choice is always read back; if it was not clear, Bas Bolo asks |
 | Guide inside another app | The assistant shrinks to a floating bubble with captions, moves out of the way of the button it points at, and moves step by step |

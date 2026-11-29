@@ -1,9 +1,30 @@
 // Bas Bolo — what the person means, in the shopping conversation.
 // Pure functions, no network (tested in Node: tests/brain.test.js).
-import { normalize, isBlocked, yesNo } from './nlu.js';
+import { normalize, isBlocked, yesNo, ITEMS, parseOrder, findPerson, PEOPLE } from './nlu.js';
+export { PEOPLE };
+
+/* ---------------- sabzi: same item at three (made-up) shops, sample prices from nlu.js ---------------- */
+export const SHOPS = [
+  { id: 'jhatpat', name: 'Jhatpat', alias: ['jhatpat', 'jhat pat', 'झटपट'], eta: '10 minute', rating: 4.3 },
+  { id: 'turant', name: 'Turant', alias: ['turant', 'तुरंत'], eta: '15 minute', rating: 4.1 },
+  { id: 'pados', name: 'Pados ki Dukaan', alias: ['pados', 'padosi', 'kirana', 'local', 'पड़ोस', 'किराना'], eta: '30 minute', rating: 4.5 },
+];
+const SABZI_IDS = ['tomato', 'onion', 'potato', 'milk'];
+export const SABZI_ITEMS = ITEMS.filter(i => SABZI_IDS.includes(i.id));
+// the sabzi item (and quantity, if said) in a sentence: "dedh kilo tamatar" -> {item, qty: 1.5}
+export function findItem(text) {
+  const p = parseOrder(text);
+  const line = p.lines.find(l => SABZI_IDS.includes(l.item.id));
+  return line ? { item: line.item, qty: line.qty } : null;
+}
 
 /* ---------------- catalogue (made-up brands, demo prices) ---------------- */
 export const CATALOG = [
+  {
+    id: 'sabzi', name: 'sabzi', plural: 'sabzi', emoji: '🥬', search: 'sabzi', shops: true,
+    aliases: ['sabzi', 'sabji', 'sabziyan', 'sabjiyan', 'सब्ज़ी', 'सब्जी', 'सब्ज़ियाँ', ...SABZI_ITEMS.flatMap(i => i.aliases)],
+    options: [],
+  },
   {
     id: 'notebook', name: 'copy', plural: 'copies', emoji: '📓', search: 'notebook',
     aliases: ['notebook', 'note book', 'notebooks', 'copy', 'copi', 'kopi', 'kapi', 'copiyan', 'register', 'long book', 'longbook', 'कॉपी', 'कापी', 'कोपी', 'नोटबुक', 'नोट बुक', 'रजिस्टर'],
@@ -106,7 +127,7 @@ export function pickOption(text, options) {
   const hits = new Set();
   ORD.forEach((words, i) => { if (options[i] && any(n, words)) hits.add(options[i]); });
   if (any(n, ['aakhri', 'last', 'आखिरी'])) hits.add(options[options.length - 1]);
-  for (const o of options) if (has(n, o.brand)) hits.add(o);
+  for (const o of options) if (has(n, o.brand) || (o.alias || []).some(a => has(n, a))) hits.add(o);
   for (const x of numbersIn(text)) {
     const byPrice = options.filter(o => o.price === x);
     const byAmount = options.filter(o => o.pages === x || o.count === x || o.grams === x);
@@ -136,6 +157,7 @@ const HOW = ['kaise', 'kese', 'kaise karein', 'kaise karu', 'kaise kare', 'sikha
 const CONFIRMQ = ['ye wala', 'yeh wala', 'yahi', 'yehi', 'ye na', 'yeh na', 'wala na', 'wali na', 'isi', 'is par', 'ispe', 'is pe', 'yahan', 'wahi na', 'ye hai', 'ye button', 'यही', 'ये वाला', 'यह वाला', 'इस पर', 'वाला ना'];
 const DID = ['kar diya', 'kiya', 'kar liya', 'daba diya', 'dabaya', 'dab gaya', 'ho gaya', 'click kiya', 'kar di', 'dabaa diya', 'कर दिया', 'किया', 'दबा दिया', 'हो गया'];
 const WANT = ['chahiye', 'mangwa', 'mangwana', 'mangwani', 'mangana', 'kharid', 'lena', 'leni', 'order', 'चाहिए', 'मंगवा', 'खरीद', 'लेना'];
+const CALL = ['video call', 'videocall', 'video kol', 'vidio call', 'video call karni', 'call karni', 'call karna', 'call lagao', 'call laga do', 'phone lagao', 'phone karna', 'phone karni', 'baat karni', 'baat karna', 'baat karao', 'baat kara do', 'वीडियो कॉल', 'वीडियो काल', 'कॉल करनी', 'कॉल करना', 'फोन लगाओ', 'बात करनी', 'बात करना', 'बात कराओ'];
 const DO_IT = ['aap hi', 'aap khud', 'tum hi', 'aap kar do', 'khud kar do', 'आप ही', 'आप खुद'];
 
 /**
@@ -169,10 +191,28 @@ export function interpret(alternatives, stage, ctx = {}) {
     return { type: 'unknown' };
   }
 
+  // a video call, from anywhere outside the guide ("pote ko video call karni hai")
+  if (anyAlt(CALL)) return { type: 'call', person: findPerson(alts) };
+  if (stage === 'who') { const p = findPerson(alts); if (p) return { type: 'call', person: p }; }
+
   if (anyAlt(QUIT)) return { type: 'quit' };
   if (anyAlt(BACK)) return { type: 'back' };
 
+  if (stage === 'qty') {
+    for (const a of alts) {
+      const p = parseOrder(a);
+      const line = p.lines.find(l => l.qty);
+      if (line) return { type: 'want', category: CATEGORY_BY_ID.sabzi, item: line.item, qty: line.qty };
+      if (p.loneQty) return { type: 'qty', loneQty: p.loneQty };
+    }
+    if (alts.some(a => /^\s*(do|दो)\b/i.test(a))) return { type: 'qty', loneQty: { n: 2, unit: null } };
+  }
+
   const cat = alts.map(findCategory).find(Boolean);
+  if (cat?.id === 'sabzi' && stage !== 'options') {
+    const found = alts.map(findItem).find(Boolean);
+    return { type: 'want', category: cat, item: found?.item || null, qty: found?.qty || null };
+  }
   const budget = alts.map(parseBudget).find(Boolean);
 
   if (stage === 'options' && ctx.options?.length) {

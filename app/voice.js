@@ -59,7 +59,11 @@ const DICT = {
   wali: 'वाली', woh: 'वो', yahin: 'यहीं', zaroorat: 'ज़रूरत', zyada: 'ज़्यादा',
   baad: 'बाद', badhiye: 'बढ़िए', brave: 'ब्रेव', chalti: 'चलती', der: 'देर', dukaanon: 'दुकानों', kam: 'कम', mile: 'मिले',
   paaye: 'पाए', payment: 'पेमेंट', pehchaanne: 'पहचानने', sa: 'सा', service: 'सर्विस', soch: 'सोच', tab: 'तब', vikalp: 'विकल्प',
-  // made-up brands in the demo catalogue
+  farak: 'फ़र्क', mangwaiye: 'मँगवाइए', milte: 'मिलते', pahunchati: 'पहुँचाती', sabzi: 'सब्ज़ी', teen: 'तीन', teeno: 'तीनों',
+  cheet: 'चीत', dhoondhiye: 'ढूँढिए', isme: 'इसमें', jaaye: 'जाए',
+  time: 'टाइम', dabbe: 'डब्बे', kholoon: 'खोलूँ', taaza: 'ताज़ा', phal: 'फल',
+  // made-up shops and brands in the demo
+  jhatpat: 'झटपट', turant: 'तुरंत', pados: 'पड़ोस',
   assam: 'असम', bazaar: 'बाज़ार', chuski: 'चुस्की', gold: 'गोल्ड', kalam: 'कलम', lekhni: 'लेखनी', likho: 'लिखो',
   rekha: 'रेखा', sahyadri: 'सह्याद्रि', saral: 'सरल', sulekh: 'सुलेख',
 };

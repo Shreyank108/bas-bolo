@@ -73,3 +73,18 @@ test('safety first: secrets and abuse', () => {
   assert.equal(interpret(['chutiya'], 'ask').type, 'blocked');
   assert.equal(interpret(['ruko'], 'guide').type, 'pause');
 });
+
+test('sabzi: item, quantity, and picking a shop', async () => {
+  const { SHOPS } = await import('../app/brain.js');
+  const u = interpret(['mummy ko tamatar chahiye'], 'ask');
+  assert.equal(u.type, 'want'); assert.equal(u.category.id, 'sabzi'); assert.equal(u.item.id, 'tomato'); assert.equal(u.qty, null);
+  const d = interpret(['मम्मी को डेढ़ किलो टमाटर चाहिए'], 'ask');
+  assert.equal(d.item.id, 'tomato'); assert.equal(d.qty, 1.5);
+  assert.equal(interpret(['sabzi mangwani hai'], 'ask').item, null);
+  const q = interpret(['aadha kilo'], 'qty');
+  assert.equal(q.type, 'qty'); assert.equal(q.loneQty.n, 0.5);
+  const shops = SHOPS.map((s, i) => ({ id: s.id, brand: s.name, alias: s.alias, price: [30, 36, 39][i] }));
+  assert.equal(pickOption('pados wali dukaan se', shops).id, 'pados');
+  assert.equal(pickOption('sabse sasta wala', shops).id, 'jhatpat');
+  assert.equal(findCategory('copy chahiye').id, 'notebook', 'copy is not sabzi');
+});
