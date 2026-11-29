@@ -15,7 +15,7 @@ const GREETING = 'Namaste ji! Aaj main aapki kya seva kar sakta hoon?';
 
 const S = {
   stage: 'idle', gen: 0, lastSay: '', lastRate: 0.85, paused: false, fails: 0, silences: 0,
-  cat: null, budget: null, options: [], chosen: null, advised: false, best: null, item: null, qty: null, task: 'shop', person: null, callTimer: null,
+  cat: null, budget: null, options: [], chosen: null, advised: false, best: null, item: null, qty: null, task: 'shop', person: null, callTimer: null, queue: [], prefix: '',
   mode: 'assistant', bz: 'home', step: null, hl: false, showMeOn: false, permOpen: false, firstHl: true,
   helped: 0, selfTaps: 0, praiseIdx: 0, idleTimer: null, lastWrong: 0,
 };
@@ -88,6 +88,12 @@ const idleStatus = () => (S.stage === 'idle' ? 'Mic dabaiye aur boliye' : 'Bolne
 // `speech`: exact Devanagari to read aloud (Claude's answers carry one)
 async function say(text, { listen = true, rate = 0.85, show = null, speech = null } = {}) {
   const g = ++S.gen;
+  if (S.prefix) {
+    text = `${S.prefix} ${text}`;
+    if (show) show = `${S.prefix} ${show}`;
+    if (speech) speech = `${S.prefix} ${speech}`;
+    S.prefix = '';
+  }
   text = text.replace(/\s+/g, ' ').trim();
   S.lastSay = text; S.lastRate = rate;
   caption(show || text); setStatus('');
@@ -210,8 +216,9 @@ async function handle(alts) {
     if (u.type === 'yes') return allowPerm();
     if (u.type === 'no') return denyPerm();
   }
+  if (u.wants?.length && changeMind(u) !== false) return;
   if (S.stage === 'guide') return guideHear(u);
-  if (u.type === 'call') return callFlow(u.person);
+  if (u.type === 'call') { S.queue = []; return callFlow(u.person); }
   if (u.type === 'repeat') return say(S.lastSay, { rate: 0.7 });
   if (u.type === 'frustration') return again('Koi baat nahi, aaram se. Main yahin hoon.', 0.75);
   if (AI.ready && aiWorthy(u)) {
@@ -252,6 +259,70 @@ function pause() {
   say('Theek hai, ruk gaya hoon. Jab tayyar hon, mic dabaiye.', { listen: false });
 }
 
+/* =================== several wants, and changing your mind =================== */
+const wantName = (w) => (w.kind === 'sabzi' ? w.item.name : w.kind === 'call' ? `${w.person?.name || ''} ko video call`.trim() : w.cat.name);
+function sameWant(a, b) {
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (a.kind === 'sabzi') return a.item?.id === b.item?.id;
+  if (a.kind === 'call') return true;
+  return a.cat.id === b.cat.id;
+}
+function currentWant() {
+  if (['idle', 'ask', 'done'].includes(S.stage)) return null;
+  if (S.task === 'call') return { kind: 'call', person: S.person };
+  if (S.cat?.shops) return S.item ? { kind: 'sabzi', item: S.item, qty: S.qty } : null;
+  return S.cat ? { kind: 'cat', cat: S.cat } : null;
+}
+function startWant(w) {
+  if (w.kind === 'call') return callFlow(w.person);
+  if (w.kind === 'sabzi') return want(B.CATEGORY_BY_ID.sabzi, null, w.item, w.qty);
+  return want(w.cat, null);
+}
+// "copy aur doodh chahiye": one after the other
+function wantMany(wants) {
+  S.queue = wants.slice(1);
+  S.prefix = `Theek hai, pehle ${wantName(wants[0])} dekh lete hain, phir ${S.queue.map(wantName).join(' aur ')}.`;
+  return startWant(wants[0]);
+}
+// Leave whatever is on screen (even the other app) and go to the next thing, or back home.
+function leaveTo(prefix, next) {
+  interrupt(); clearInterval(S.callTimer);
+  S.step = null; S.hl = false; hideSpot();
+  $('#float').hidden = true; $('#perm').hidden = true; S.permOpen = false;
+  S.mode = 'assistant'; body.dataset.mode = 'assistant'; showHeard('');
+  S.stage = 'ask';
+  if (next) { S.prefix = prefix; return startWant(next); }
+  renderSuggest();
+  return say(`${prefix} Aur kuch chahiye?`.trim());
+}
+// The person names something while another thing is going on. Never lose what they said:
+// "nahi / bas / nahi chahiye" replaces the current thing; "bhi" adds after it;
+// inside the other app a plain mention also adds (so a half-done order is not thrown away).
+function changeMind(u) {
+  const cur = currentWant();
+  if (!cur) return u.wants.length > 1 ? wantMany(u.wants) : false;
+  const fresh = u.wants.filter(w => !sameWant(w, cur));
+  const saidCur = u.wants.some(w => sameWant(w, cur));
+  if (fresh.length) {
+    const replace = u.quit || u.only || u.negated || (S.stage !== 'guide' && !u.also);
+    if (replace) {
+      S.queue = fresh.slice(1);
+      return leaveTo(`Theek hai, ${wantName(cur)} rehne dete hain. Ab ${wantName(fresh[0])} dekhte hain.`, fresh[0]);
+    }
+    S.queue.push(...fresh.filter(w => !S.queue.some(q => sameWant(q, w))));
+    return again(`Theek hai, ${wantName(cur)} ke baad ${fresh.map(wantName).join(' aur ')} bhi le lenge.`);
+  }
+  if (saidCur && u.quit) return leaveTo(`Theek hai, ${wantName(cur)} rehne dete hain.`, S.queue.shift() || null);
+  return false;
+}
+// After one thing is done, the next one on the list starts by itself.
+async function continueQueue(lead) {
+  const next = S.queue.shift();
+  await say(`${lead} Ab ${wantName(next)} ki baari.`, { listen: false });
+  if (S.stage !== 'done') return;
+  leaveTo('', next);
+}
+
 /* =================== 1. what do you need =================== */
 function askHear(u) {
   if (u.type === 'want') return want(u.category, u.budget, u.item, u.qty);
@@ -267,13 +338,13 @@ function want(cat, budget, item = null, qty = null) {
   if (cat.shops) {
     S.item = item;
     if (!item) { S.stage = 'ask'; renderItems(); return say('Ji zaroor. Kaunsi sabzi chahiye? Jaise tamatar, aalu ya pyaaz.'); }
-    if (!qty) { S.stage = 'qty'; renderQtyChips(); return say(`Theek hai, ${item.name}. Kitna chahiye? ${HOW_MUCH[item.kind]}`); }
+    if (!qty) { S.stage = 'qty'; renderQtyChips(); return say(S.prefix ? `${cap(item.name)} kitna chahiye? ${HOW_MUCH[item.kind]}` : `Theek hai, ${item.name}. Kitna chahiye? ${HOW_MUCH[item.kind]}`); }
     return compareShops(qty);
   }
   if (budget) return search(budget);
   S.stage = 'budget';
   renderWant();
-  return say(`Theek hai, ${cat.name}. Kitne rupaye tak ki dekhoon?`);
+  return say(S.prefix ? `${cap(cat.name)} kitne rupaye tak ki dekhoon?` : `Theek hai, ${cat.name}. Kitne rupaye tak ki dekhoon?`);
 }
 
 /* =================== 2. budget, then look around (on the web, when Claude is on) =================== */
@@ -507,6 +578,7 @@ async function finish() {
   S.step = null; S.stage = 'done'; hideSpot();
   $('#showMe').hidden = true;
   setBz('checkout'); placeFloat(null);
+  if (S.queue.length) return continueQueue('Bahut badhiya! Payment aap baad mein khud chuniyega.');
   await say("Bahut badhiya! Aap order ke aakhri kadam tak khud pahunch gaye. Ab sirf paise dene ka kadam bacha hai. Woh aap khud chuniye, Cash on Delivery ya UPI. Main PIN ya OTP kabhi nahi poochunga. Wapas jaane ke liye mujhe dabaiye.",
     { listen: false, show: 'Bahut badhiya! Ab sirf payment bacha hai, woh aap khud chuniye. Main PIN ya OTP kabhi nahi poochunga.' });
 }
@@ -515,6 +587,7 @@ async function finishCall() {
   S.step = null; S.stage = 'done'; hideSpot();
   $('#showMe').hidden = true;
   setChat('list'); placeFloat(null);
+  if (S.queue.length) return continueQueue('Call khatam, shabaash!');
   await say("Call khatam. Aapne khud video call kar li, shabaash! Agli baar bas boliye, 'Raju ko video call'. Wapas jaane ke liye mujhe dabaiye.",
     { listen: false, show: 'Call khatam. Aapne khud video call kar li, shabaash!' });
 }

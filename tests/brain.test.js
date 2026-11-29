@@ -88,3 +88,17 @@ test('sabzi: item, quantity, and picking a shop', async () => {
   assert.equal(pickOption('sabse sasta wala', shops).id, 'jhatpat');
   assert.equal(findCategory('copy chahiye').id, 'notebook', 'copy is not sabzi');
 });
+
+test('several things at once, and changing your mind', async () => {
+  const { findWants } = await import('../app/brain.js');
+  const w = findWants('copy aur doodh chahiye').map(x => x.cat?.id || x.item.id);
+  assert.deepEqual(w, ['notebook', 'milk']);
+  assert.deepEqual(findWants('कॉपी और दूध चाहिए').map(x => x.cat?.id || x.item.id), ['notebook', 'milk']);
+  assert.deepEqual(findWants('do litre doodh aur ek pen').map(x => x.cat?.id || x.item.id), ['milk', 'pen']);
+  assert.equal(findWants('Akshar wali copy').length, 1, 'a brand is not a second product');
+  const u = interpret(['nahi copy nahi chahiye doodh bas kar do'], 'guide');
+  assert.ok(u.quit && u.only); assert.equal(u.wants.length, 2);
+  const a = interpret(['pyaaz bhi chahiye'], 'guide');
+  assert.ok(a.also && !a.quit); assert.equal(a.wants[0].item.id, 'onion');
+  assert.equal(interpret(['achha ye home ke neeche wala na'], 'guide').wants.length, 0);
+});

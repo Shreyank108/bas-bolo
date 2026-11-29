@@ -31,7 +31,7 @@ export const CATALOG = [
     options: [
       { id: 'lekhni100', brand: 'Lekhni', title: 'Lekhni Classic Notebook', pages: 100, gsm: 70, price: 50, rating: 4.6, reviews: 2140, cover: '#1F4E8C', paper: 'Mota kaagaz, syahi peeche nahi aati' },
       { id: 'sahyadri200', brand: 'Sahyadri', title: 'Sahyadri Long Book', pages: 200, gsm: 52, price: 55, rating: 3.9, reviews: 860, cover: '#B23A2E', paper: 'Zyada page, par kaagaz patla' },
-      { id: 'kalam160', brand: 'Kalam', title: 'Kalam Spiral Notebook', pages: 160, gsm: 60, price: 85, rating: 4.3, reviews: 1210, cover: '#2E7D5B', paper: 'Spiral, page aasaani se mudte hain' },
+      { id: 'akshar160', brand: 'Akshar', title: 'Akshar Spiral Notebook', pages: 160, gsm: 60, price: 85, rating: 4.3, reviews: 1210, cover: '#2E7D5B', paper: 'Spiral, page aasaani se mudte hain' },
       { id: 'saral72', brand: 'Saral', title: 'Saral School Copy', pages: 72, gsm: 55, price: 25, rating: 4.0, reviews: 540, cover: '#7A4FB5', paper: 'Halki aur sasti' },
     ],
   },
@@ -165,7 +165,50 @@ const DO_IT = ['aap hi', 'aap khud', 'tum hi', 'aap kar do', 'khud kar do', 'आ
  * stage: 'ask' | 'budget' | 'options' | 'confirm' | 'guide' | 'done'
  * ctx:   { options: [...] } for the options stage
  */
+/* ---------------- several things in one sentence, in the order said ---------------- */
+// "copy aur doodh chahiye" -> [copy, doodh]. Calls are handled separately.
+export function findWants(text) {
+  const toks = normalize(text).split(' ');
+  const posOf = (aliases) => {
+    let best = -1;
+    for (const alias of aliases) {
+      const a = normalize(alias).split(' ');
+      for (let i = 0; i + a.length <= toks.length; i++) {
+        if (a.every((w, k) => toks[i + k] === w)) { if (best < 0 || i < best) best = i; break; }
+      }
+    }
+    return best;
+  };
+  const out = [];
+  for (const c of CATALOG) {
+    if (c.shops) continue;
+    const p = posOf(c.aliases);
+    if (p >= 0) out.push({ kind: 'cat', cat: c, pos: p });
+  }
+  for (const l of parseOrder(text).lines.filter(l => SABZI_IDS.includes(l.item.id))) {
+    out.push({ kind: 'sabzi', item: l.item, qty: l.qty, pos: Math.max(0, posOf(l.item.aliases)) });
+  }
+  return out.sort((a, b) => a.pos - b.pos);
+}
+const ONLY = ['bas', 'sirf', 'only', 'sirf yahi', 'बस', 'सिर्फ', 'सिर्फ़'];
+const ALSO = ['bhi', 'aur bhi', 'saath mein', 'भी'];
+
+// The reading of one sentence, plus what it asks for (wants) and how:
+// quit ("copy nahi chahiye"), negated ("nahi, ..."), only ("doodh bas"), also ("doodh bhi").
 export function interpret(alternatives, stage, ctx = {}) {
+  const u = interpretCore(alternatives, stage, ctx);
+  if (['blocked', 'secret', 'empty'].includes(u.type)) return u;
+  const alts = (alternatives || []).map(a => String(a || '')).filter(a => a.trim());
+  const norms = alts.map(normalize);
+  u.wants = alts.map(findWants).find(w => w.length) || [];
+  u.quit = norms.some(x => any(x, QUIT));
+  u.negated = yesNo(alts) === 'no';
+  u.only = norms.some(x => any(x, ONLY));
+  u.also = norms.some(x => any(x, ALSO));
+  return u;
+}
+
+function interpretCore(alternatives, stage, ctx = {}) {
   const alts = (alternatives || []).map(a => String(a || '')).filter(a => a.trim());
   if (!alts.length) return { type: 'empty' };
   if (alts.some(isBlocked)) return { type: 'blocked' };

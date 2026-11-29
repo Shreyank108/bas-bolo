@@ -84,6 +84,8 @@ The shopping app ("Bazaar", or the shop chosen for sabzi) is a demo, labelled DE
 |---|---|
 | Hindi voice in and out | `SpeechRecognition` hi-IN, `continuous: false`, `interimResults: true`, `maxAlternatives: 5`. Speech: neural Swara voice at -12% speed, device voice as fallback. Never listens while speaking |
 | Hinglish + Devanagari | "mummy ko tamatar chahiye", "डेढ़ किलो टमाटर", "notebook mangwaani thi", "50-60 rs ki", "pachaas saath", "100 tak", "koi bhi" |
+| Several things at once | "Copy aur doodh chahiye" → *"Pehle copy dekh lete hain, phir doodh."* When the first is done, the next starts by itself |
+| Changing your mind, any time | Even inside the other app: "nahi, copy nahi chahiye, doodh bas kar do" → *"Copy rehne dete hain. Ab doodh dekhte hain."* "Pyaaz bhi chahiye" adds it to the list without losing the half-done order |
 | Price comparison | Sabzi: the same item at three shops, cheapest first, with delivery time; "kaunsi dukaan achhi hai?" gets a reason |
 | A real conversation | Budget → options in budget → answers "kaunsi achhi hai?" with reasons (paper, rating) → choice by price, pages, brand or "pehli / doosri" |
 | Never guesses | A choice is always read back; if it was not clear, Bas Bolo asks |
