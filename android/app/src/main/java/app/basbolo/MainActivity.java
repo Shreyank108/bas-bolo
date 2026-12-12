@@ -98,7 +98,7 @@ public class MainActivity extends Activity {
         // Back keeps the conversation where it was (Bas Bolo has its own "wapas") instead of closing it.
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> moveTaskToBack(true));
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
         }
 
         // First things first: the microphone (and notifications), then the rest of the setup.
@@ -161,9 +161,9 @@ public class MainActivity extends Activity {
     void askForGuide() {
         if (guideDialog != null && guideDialog.isShowing()) return;
         guideDialog = new android.app.AlertDialog.Builder(this)
-                .setTitle("Blinkit aur Zepto mein button dikhane ki ijazat")
-                .setMessage("Taaki main Blinkit aur Zepto mein sahi button par peela gola dikha sakoon aur daam padh kar suna sakoon.\n\n"
-                        + "Main sirf in dukaanon aur WhatsApp ki screen dekhta hoon. Aapki jagah kabhi kuch nahi dabata, payment nahi karta, PIN ya OTP nahi padhta.\n\n"
+                .setTitle("Sahi button par peela gola dikhane ki ijazat")
+                .setMessage("Taaki main WhatsApp, phone, Google Maps, Blinkit aur Zepto mein sahi button par peela gola dikha sakoon aur daam padh kar suna sakoon.\n\n"
+                        + "Main sirf in apps ki screen dekhta hoon. Aapki jagah kuch nahi dabata (sirf aapke kehne par internet chalu karta hoon), payment nahi karta, PIN ya OTP nahi padhta.\n\n"
                         + "Agli screen par 'Bas Bolo: button dikhana' dhoondhiye (kabhi 'Downloaded apps' ke andar hota hai), use on kijiye, phir wapas aaiye.")
                 .setPositiveButton("Ijazat dein", (d, w) -> {
                     try { startActivityForResult(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), REQ_GUIDE); }
@@ -240,6 +240,11 @@ public class MainActivity extends Activity {
         else voice.cancelForBackground(); // no service: Android would cut the mic anyway
     }
 
+    /** From the bubble's "Mujhe dikhao": show the ring again and repeat the step. */
+    void showMeFromBubble() {
+        toPage("window.__bbNative&&__bbNative.showMe&&__bbNative.showMe()");
+    }
+
     /** From the bubble: the same as tapping the mic button in the app. */
     void talkFromBubble() {
         web.evaluateJavascript("(function(){var a=document.body.dataset.mode==='app';"
@@ -248,8 +253,8 @@ public class MainActivity extends Activity {
 
     private boolean wasInApp;
 
-    void onVoiceState(String said, String heard, boolean listening, boolean speaking, boolean thinking, boolean inApp) {
-        if (BasBoloService.instance != null) BasBoloService.instance.update(said, heard, listening, speaking, thinking);
+    void onVoiceState(String said, String heard, boolean listening, boolean speaking, boolean thinking, boolean inApp, boolean guiding) {
+        if (BasBoloService.instance != null) BasBoloService.instance.update(said, heard, listening, speaking, thinking, guiding);
         // The step-by-step guide needs the screen: if it starts while minimized, come back to the front.
         if (inApp && !wasInApp && !onScreen && Settings.canDrawOverlays(this)) {
             startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
@@ -361,7 +366,13 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() { // Android 12 and older
-        moveTaskToBack(true);
+        back();
+    }
+
+    /** Back: inside Bas Bolo, first to its home screen (the page decides); from home, minimize. */
+    private void back() {
+        web.evaluateJavascript("(function(){try{return !!(window.__bbBack&&window.__bbBack());}catch(e){return false;}})()",
+                v -> { if (!"true".equals(v)) moveTaskToBack(true); });
     }
 
     @Override

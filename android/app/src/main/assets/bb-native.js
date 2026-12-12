@@ -26,7 +26,9 @@
   NativeSpeechRecognition.prototype.start = function () {
     if (this._live) throw new DOMException('recognition has already started', 'InvalidStateError');
     this._live = true; this._id = ++seq; recs[this._id] = this;
-    N.listen(this._id, this.lang || 'hi-IN', this.maxAlternatives || 1, !!this.interimResults);
+    // quiet: listening while Bas Bolo speaks (barge-in), see NativeVoice.listenQuiet
+    if (this.quiet && N.listenQuiet) N.listenQuiet(this._id, this.lang || 'hi-IN', this.maxAlternatives || 1);
+    else N.listen(this._id, this.lang || 'hi-IN', this.maxAlternatives || 1, !!this.interimResults);
   };
   NativeSpeechRecognition.prototype.stop = function () { if (this._live) N.stopListening(this._id); };
   NativeSpeechRecognition.prototype.abort = function () {
@@ -104,6 +106,7 @@
     shopTap: function (t) { window.dispatchEvent(new CustomEvent('bb-shoptap', { detail: t })); },
     contactsPerm: function (ok) { window.dispatchEvent(new CustomEvent('bb-contacts', { detail: !!ok })); },
     guideChanged: function (on) { window.dispatchEvent(new CustomEvent('bb-guide', { detail: !!on })); },
+    showMe: function () { window.dispatchEvent(new CustomEvent('bb-showme')); },
   };
 
   /* ---------- what Bas Bolo is doing, for the floating bubble when the app is minimized ---------- */
@@ -115,17 +118,17 @@
     var said = document.getElementById(inApp ? 'floatText' : 'said');
     var heard = document.getElementById(inApp ? 'floatHeard' : 'heard');
     var s = [said ? said.textContent : '', heard && !heard.hidden ? heard.textContent : '',
-      b.classList.contains('listening'), b.classList.contains('speaking'), b.classList.contains('thinking'), inApp];
+      b.classList.contains('listening'), b.classList.contains('speaking'), b.classList.contains('thinking'), inApp, b.dataset.guiding === '1'];
     var key = JSON.stringify(s);
     if (key === last) return;
     last = key;
-    N.state(s[0], s[1], s[2], s[3], s[4], s[5]);
+    N.state(s[0], s[1], s[2], s[3], s[4], s[5], s[6]);
   }
   var queued = false;
   function soon() { if (!queued) { queued = true; Promise.resolve().then(function () { queued = false; report(); }); } }
   document.addEventListener('DOMContentLoaded', function () {
     new MutationObserver(soon).observe(document.body, {
-      subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden', 'data-mode'],
+      subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden', 'data-mode', 'data-guiding'],
     });
     report();
   });

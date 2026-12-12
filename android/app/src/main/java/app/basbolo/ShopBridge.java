@@ -7,6 +7,7 @@ import android.provider.ContactsContract;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.webkit.JavascriptInterface;
@@ -23,6 +24,7 @@ final class ShopBridge {
     static final String ZEPTO = "com.zeptoconsumerapp";
     static final String WHATSAPP = "com.whatsapp";
     static final String SWIGGY = "in.swiggy.android";
+    static final String ZOMATO = "com.application.zomato";
     /** Instamart's search link inside the Swiggy app; null until one is verified on a phone (then Instamart joins the comparison). */
     static final String INSTAMART_SEARCH = null;
 
@@ -52,7 +54,8 @@ final class ShopBridge {
         try {
             JSONObject apps = new JSONObject().put("blinkit", installed(BLINKIT)).put("zepto", installed(ZEPTO))
                     .put("instamart", INSTAMART_SEARCH != null && installed(SWIGGY));
-            return new JSONObject().put("guide", guideOn(act)).put("apps", apps).put("whatsapp", installed(WHATSAPP)).toString();
+            JSONObject food = new JSONObject().put("swiggy", installed(SWIGGY)).put("zomato", installed(ZOMATO));
+            return new JSONObject().put("guide", guideOn(act)).put("apps", apps).put("food", food).put("whatsapp", installed(WHATSAPP)).toString();
         } catch (Exception e) { return "{}"; }
     }
 
@@ -73,6 +76,25 @@ final class ShopBridge {
         catch (RuntimeException e) {
             // no search link: at least open the app, and type the search there
             Intent launch = act.getPackageManager().getLaunchIntentForPackage("blinkit".equals(app) ? BLINKIT : "zepto".equals(app) ? ZEPTO : SWIGGY);
+            if (launch == null) return false;
+            act.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return true;
+        }
+    }
+
+    /**
+     * Food from a restaurant. Swiggy opens on its results for `dish` (link checked 12 Dec on a OnePlus);
+     * Zomato's link opens its search page without the words, so the conversation types them (typeSearch).
+     */
+    @JavascriptInterface
+    public boolean food(String app, String dish) {
+        String q = Uri.encode(dish == null ? "" : dish.trim());
+        String pkg = "zomato".equals(app) ? ZOMATO : SWIGGY;
+        Uri link = "zomato".equals(app) ? Uri.parse("zomato://search") : Uri.parse(q.isEmpty() ? "swiggy://explore" : "swiggy://explore?query=" + q);
+        Intent i = new Intent(Intent.ACTION_VIEW, link).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { act.startActivity(i); return true; }
+        catch (RuntimeException e) {
+            Intent launch = act.getPackageManager().getLaunchIntentForPackage(pkg);
             if (launch == null) return false;
             act.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             return true;
@@ -166,6 +188,72 @@ final class ShopBridge {
         Intent i = new Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (installed(MAPS)) i.setPackage(MAPS);
         try { act.startActivity(i); return true; } catch (RuntimeException e) { return false; }
+    }
+
+    /* =================== YouTube (recipes, bhajans, songs) =================== */
+    static final String YOUTUBE = "com.google.android.youtube";
+
+    /** Opens a YouTube video or search in the YouTube app (or the browser). Only youtube.com links. */
+    @JavascriptInterface
+    public boolean youtube(String url) {
+        if (url == null || !url.startsWith("https://www.youtube.com/")) return false;
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (installed(YOUTUBE)) i.setPackage(YOUTUBE);
+        try { act.startActivity(i); return true; }
+        catch (RuntimeException e) {
+            try { act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; }
+            catch (RuntimeException e2) { return false; }
+        }
+    }
+
+    /* =================== internet =================== */
+
+    /** {"online", "validated" (real internet, not just a network), "wifi" (switched on), "data" (mobile data on)} */
+    @JavascriptInterface
+    public String net() {
+        try {
+            android.net.ConnectivityManager cm = act.getSystemService(android.net.ConnectivityManager.class);
+            android.net.Network n = cm == null ? null : cm.getActiveNetwork();
+            android.net.NetworkCapabilities c = n == null ? null : cm.getNetworkCapabilities(n);
+            boolean online = c != null && c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            boolean validated = online && c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            return new JSONObject().put("online", online).put("validated", validated)
+                    .put("wifi", wifiOn()).put("data", dataOn()).toString();
+        } catch (Exception e) { return "{\"online\":true,\"validated\":true}"; }
+    }
+
+    private boolean wifiOn() {
+        android.net.wifi.WifiManager w = act.getApplicationContext().getSystemService(android.net.wifi.WifiManager.class);
+        return w != null && w.isWifiEnabled();
+    }
+
+    private boolean dataOn() {
+        try {
+            android.telephony.TelephonyManager t = act.getSystemService(android.telephony.TelephonyManager.class);
+            return t == null || t.isDataEnabled();
+        } catch (RuntimeException e) { return true; } // can't tell: don't offer to touch it
+    }
+
+    /**
+     * "Internet chalu kar do": opens Android's internet panel and, if the guide service is on, switches on the one that is
+     * off (Wi-Fi first, else mobile data). Returns "wifi" / "data" (switching it), "panel:wifi" / "panel:data" (panel open,
+     * the person taps), or "none" (both are already on: the signal is the problem).
+     */
+    @JavascriptInterface
+    public String netOn() {
+        String which = !wifiOn() ? "wifi" : !dataOn() ? "data" : "none";
+        if ("none".equals(which)) return which;
+        Intent i = new Intent(Build.VERSION.SDK_INT >= 29 ? Settings.Panel.ACTION_INTERNET_CONNECTIVITY : Settings.ACTION_WIRELESS_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { act.startActivity(i); }
+        catch (RuntimeException e) {
+            try { act.startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (RuntimeException e2) { return "none"; }
+        }
+        GuideService g = GuideService.instance;
+        if (g == null) return "panel:" + which;
+        g.netToggle(which);
+        return which;
     }
 
     /** The welcome screens are done (or skipped). */

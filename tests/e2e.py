@@ -189,9 +189,9 @@ with sync_playwright() as p:
     spoken_latin = page.evaluate('window.__spoken.filter(t => /[A-Za-z]/.test(t))')
     check(not spoken_latin, 'voice only gets Devanagari: ' + str(spoken_latin[:3]))
 
-    print('Flow 5: the three ready flows on the home screen (no Claude needed)')
+    print('Flow 5: home = sabzi, video call, emergency + history (no Claude needed)')
     page.goto(URL); page.wait_for_timeout(600)
-    check(page.locator('.flow').count() == 3, 'three ready flows on home')
+    check(page.locator('.tile').count() == 4 and page.locator('.tile.sos').count() == 1, 'three tiles + one more on home')
     shot('30-home-flows')
     tap('[data-flow="1"]')
     page.wait_for_function("window.__basbolo.S.step === 'cContact'", timeout=15000)
@@ -224,8 +224,20 @@ with sync_playwright() as p:
     page.wait_for_function("window.__basbolo.S.stage === 'options'", timeout=15000)
     check('Jhatpat par sabse sasta' in last() and '20 rupaye' in last(), 'sabzi card: ' + last())
     page.goto(URL); page.wait_for_timeout(500)
+    check(page.locator('.tile.hist').count() == 1 and 'Raju ko video call' in page.inner_text('.tile.hist'), 'history tile shows the last thing: ' + page.inner_text('.tile.hist'))
+    shot('33-home-history')
+    page.goto(URL); page.wait_for_timeout(500)
     tap('[data-flow="2"]')
-    check(S('stage') == 'budget' and 'copy' in last(), 'copy card: ' + last())
+    check(S('stage') == 'sosConfirm' and '112' in last(), 'emergency tile, no helper saved: offers 112: ' + last())
+    shot('34-emergency')
+    page.goto(URL); page.wait_for_timeout(500)
+    page.click('#orb'); listening()
+    hear('bhajan sunao')
+    check(S('stage') == 'musicWho' and 'bhagwaan' in last() and page.locator('.deity').count() == 8, 'bhajan asks which god: ' + last())
+    page.goto(URL); page.wait_for_timeout(500)
+    page.click('#orb'); listening()
+    hear('notebook mangwaani thi')
+    check(S('stage') == 'budget' and 'copy' in last(), 'copy by voice: ' + last())
     print('Flow 6: two things at once, adding one, and changing your mind inside the app')
     page.goto(URL); page.wait_for_timeout(500)
     page.click('#orb'); listening()
@@ -298,7 +310,7 @@ with sync_playwright() as p:
     check(prof and prof['helper']['number'] == '9876544321' and prof['helper']['relation'] == 'Beti' and prof['age'] == '60 – 70', 'profile saved: ' + str(prof))
     check(not page2.is_visible('#onb'), 'welcome closes')
     page2.wait_for_function('(window.__basbolo.S.lastSay || "").includes("Namaste")', timeout=8000)
-    check('ji!' in page2.evaluate('window.__basbolo.S.lastSay'), 'greets by name: ' + page2.evaluate('window.__basbolo.S.lastSay'))
+    check('कमला जी!' in page2.evaluate('window.__basbolo.S.lastSay'), 'greets by name: ' + page2.evaluate('window.__basbolo.S.lastSay'))
     missing = page2.evaluate('window.__basbolo.missingWords()')
     missing = [w for w in missing if w not in ('kamla', 'priya')]  # names are the person's own words
     check(not missing, 'welcome lines have Devanagari: ' + str(missing))
@@ -353,7 +365,16 @@ with sync_playwright() as p:
     base[2] = prod('p2', 'Desi Tomato (Tamatar)', '500 g', 21, qty=2, inCart=True)
     screen3({'app': 'blinkit', 'screen': 'results', 'products': base, 'cart': {'label': 'View cart', 'total': 42, 'items': 2}, 'buttons': []})
     check(rings()[-1:] == ['cart'] and 'View cart' in last3(), 'then View cart: ' + last3())
-    screen3({'app': 'blinkit', 'screen': 'cart', 'products': [], 'cart': None, 'buttons': [{'key': 'proceed', 'label': 'Proceed'}]})
+    screen3({'app': 'blinkit', 'screen': 'cart', 'products': [], 'cart': None, 'buttons': [{'key': 'proceed', 'label': 'Choose address at next step'}]})
+    page3.wait_for_timeout(300)
+    check(rings()[-1:] == ['proceed'] and 'pata' in last3(), 'cart: ring on the green button, address next: ' + last3())
+    screen3({'app': 'blinkit', 'screen': 'address', 'products': [], 'cart': None, 'buttons': [{'key': 'addr0', 'label': 'Home Flat 4, Sector 9'}, {'key': 'addr1', 'label': 'Work Tower B'}]})
+    page3.wait_for_timeout(300)
+    check(rings()[-1:] == ['addr0'] and "'Home'" in last3(), 'address: ring on the saved address: ' + last3())
+    screen3({'app': 'blinkit', 'screen': 'cart', 'products': [], 'cart': None, 'buttons': [{'key': 'proceed', 'label': 'Proceed to Pay'}]})
+    page3.wait_for_timeout(300)
+    check(rings()[-1:] == ['proceed'] and 'payment ka page' in last3(), 'then Proceed to Pay, we stop on the payment page: ' + last3())
+    screen3({'app': 'blinkit', 'screen': 'payment', 'products': [], 'cart': None, 'buttons': []})
     page3.wait_for_function("window.__basbolo.R.phase === 'done'", timeout=8000)
     page3.wait_for_function('!!window.__activeRec', timeout=15000)
     check('PIN' in last3() and '42' in last3() and 'Priya' in last3(), 'stops before payment, offers WhatsApp: ' + last3())
@@ -409,6 +430,24 @@ with sync_playwright() as p:
     page4.evaluate("""window.dispatchEvent(new CustomEvent('bb-shoptap', { detail: { key: 'video', onTarget: true } }))""")
     page4.wait_for_timeout(300)
     check(stage4() == 'done' and page4.evaluate('window.__call.rings')[-1:] == [''], 'they pressed it: ring off, quiet')
+    print('  ...newer WhatsApp: one call button that opens a menu (Voice call / Video call)')
+    page4.wait_for_timeout(1100); page4.click('#orb'); hear4('priya ko video call karo')
+    page4.wait_for_function("window.__basbolo.S.stage === 'callConfirm'", timeout=8000)
+    n_wa = page4.evaluate('window.__call.wa.length')
+    hear4('haan')
+    page4.wait_for_function(f'window.__call.wa.length > {n_wa}', timeout=10000)
+    page4.evaluate("""window.dispatchEvent(new CustomEvent('bb-shop', { detail: { app: 'whatsapp', screen: 'other', products: [], cart: null, buttons: [{ key: 'callmenu', label: 'Call' }] } }))""")
+    page4.wait_for_timeout(300)
+    check(page4.evaluate('window.__call.rings')[-1:] == ['callmenu'] and 'chhota menu' in last4(), 'ring on the call button, a menu will open: ' + last4())
+    page4.evaluate("""window.dispatchEvent(new CustomEvent('bb-shoptap', { detail: { key: 'callmenu', onTarget: true } }))""")
+    page4.wait_for_timeout(200)
+    check(stage4() == 'calling', 'opening the menu is not the call yet')
+    page4.evaluate("""window.dispatchEvent(new CustomEvent('bb-shop', { detail: { app: 'whatsapp', screen: 'other', products: [], cart: null, buttons: [{ key: 'voice', label: 'Voice call' }, { key: 'video', label: 'Video call' }, { key: 'b0', label: 'Send call link' }] } }))""")
+    page4.wait_for_timeout(300)
+    check(page4.evaluate('window.__call.rings')[-1:] == ['video'] and "'Video call'" in last4(), 'menu: ring on Video call: ' + last4())
+    page4.evaluate("""window.dispatchEvent(new CustomEvent('bb-shoptap', { detail: { key: 'video', onTarget: true } }))""")
+    page4.wait_for_timeout(300)
+    check(stage4() == 'done' and page4.evaluate('window.__call.rings')[-1:] == [''], 'video call started: ring off')
     print('  ...phone call to the helper, by relation')
     page4.wait_for_timeout(1100); page4.click('#orb'); hear4('beti ko phone lagao')
     page4.wait_for_function("window.__basbolo.S.stage === 'callConfirm'", timeout=8000)
@@ -421,6 +460,25 @@ with sync_playwright() as p:
     check(page4.evaluate('window.__call.rings')[-1:] == ['dial'], 'ring on the green call button')
     missing = [w for w in page4.evaluate('window.__basbolo.missingWords()') if w not in ('kamla', 'priya', 'rahul', 'sharma', 'verma')]
     check(not missing, 'call lines have Devanagari: ' + str(missing))
+    print('  ...emergency: message to the helper, they press Send, then a call')
+    page4.wait_for_timeout(1100); page4.click('#orb'); hear4('meri tabiyat kharab hai')
+    page4.wait_for_function("window.__basbolo.S.stage === 'sosConfirm'", timeout=8000)
+    check('Priya' in last4() and 'emergency message' in last4(), 'asks before writing to the helper: ' + last4())
+    n_wa = page4.evaluate('window.__call.wa.length')
+    hear4('haan')
+    page4.wait_for_function(f'window.__call.wa.length > {n_wa}', timeout=10000)
+    wa = page4.evaluate('window.__call.wa')[-1]
+    check(wa[0] == '9876544321' and 'Madad chahiye' in wa[1] and 'Kamla' in wa[1], 'WhatsApp opens with the message written: ' + str(wa))
+    page4.evaluate("window.dispatchEvent(new CustomEvent('bb-shop', { detail: { app: 'whatsapp', screen: 'chat', products: [], cart: null, buttons: [{ key: 'send', label: 'Send' }] } }))")
+    page4.wait_for_timeout(300)
+    check(page4.evaluate('window.__call.rings')[-1:] == ['send'], 'ring on Send (they press it, we never send)')
+    page4.evaluate("window.dispatchEvent(new CustomEvent('bb-shoptap', { detail: { key: 'send', onTarget: true } }))")
+    page4.wait_for_function("window.__basbolo.S.stage === 'sosAfter'", timeout=8000)
+    check('phone bhi' in last4(), 'after Send: offers a call too: ' + last4())
+    n_dial = page4.evaluate('window.__call.dial.length')
+    hear4('haan')
+    page4.wait_for_function(f'window.__call.dial.length > {n_dial}', timeout=10000)
+    check(page4.evaluate('window.__call.dial')[-1] == '9876544321', 'then calls the helper')
     print('Flow 10: directions (Android app): Google Maps route, ring on Start')
     page4.evaluate("void (window.BasBoloShop.maps = (p, m) => { (window.__call.maps = window.__call.maps || []).push([p, m]); return true; })")
     page4.wait_for_timeout(1100)  # the app ignores a second tap on the same button within 1 s
@@ -444,6 +502,171 @@ with sync_playwright() as p:
     check('AIIMS hospital ka raasta' in last4(), 'then confirms it: ' + last4())
     missing = [w for w in page4.evaluate('window.__basbolo.missingWords()') if w not in ('kamla', 'priya', 'rahul', 'sharma', 'verma', 'aiims')]
     check(not missing, 'maps lines have Devanagari: ' + str(missing))
+    print('Flow 11: no internet -> "haan, kar do" -> Bas Bolo switches it on; recipe step by step; bhajan videos (Claude mocked)')
+    NET = r"""
+    window.__onb = true; window.BASBOLO_NATIVE = true; window.BASBOLO_AI = 'on';
+    try { localStorage.setItem('bb.profile', JSON.stringify({ done: true, lang: 'hinglish', name: 'Kamla' })); localStorage.removeItem('bb.yt'); } catch (e) {}
+    window.__net = { online: false, on: [], yt: [] };
+    window.BasBoloShop = {
+      status: () => JSON.stringify({ guide: true, apps: { blinkit: true, zepto: false, instamart: false }, whatsapp: true }),
+      open: () => true, refresh() {}, back() {}, onboarded() {}, openGuideSettings() {}, ring() {},
+      net: () => JSON.stringify({ online: __net.online, validated: __net.online, wifi: __net.online, data: false }),
+      netOn: () => { __net.on.push('wifi'); setTimeout(() => { __net.online = true; }, 1500); return 'wifi'; },
+      youtube: (u) => { __net.yt.push(u); return true; },
+    };
+    """
+    import json as _json
+    RECIPE = {'found': True, 'dish': 'paneer ki sabzi', 'dish_hi': 'पनीर की सब्ज़ी', 'minutes': 30, 'serves': 3,
+              'ingredients': [{'name': 'Paneer', 'qty': '250 gram'}, {'name': 'Pyaaz', 'qty': '2'}, {'name': 'Tamatar', 'qty': '2'}],
+              'ingredients_say': 'Chahiye: paneer, pyaaz aur tamatar.', 'ingredients_say_hi': 'चाहिए: पनीर, प्याज़ और टमाटर।',
+              'steps': [{'show': 'Pyaaz kaatiye', 'say': 'Pehle pyaaz kaat lijiye.', 'say_hi': 'पहले प्याज़ काट लीजिए।'},
+                        {'show': 'Masala bhuniye', 'say': 'Ab masala bhuniye.', 'say_hi': 'अब मसाला भूनिए।'},
+                        {'show': 'Paneer daaliye', 'say': 'Ab paneer daaliye.', 'say_hi': 'अब पनीर डालिए।'}],
+              'video_query': 'paneer ki sabzi recipe'}
+    VIDS = {'videos': [{'id': 'aaaaaaaaaa1', 'title': 'Video ek', 'channel': 'Ghar ka khana'}, {'id': 'aaaaaaaaaa2', 'title': 'Video do', 'channel': 'Rasoi'}]}
+    def brain(route):
+        req = route.request
+        if req.method != 'POST': return route.fulfill(status=200, content_type='application/json', body='{"ok":true}')
+        op = (req.post_data_json or {}).get('op')
+        out = RECIPE if op == 'recipe' else VIDS if op == 'videos' else {'intent': 'unknown', 'say': '', 'say_hi': ''}
+        route.fulfill(status=200, content_type='application/json', body=_json.dumps(out))
+    page5 = ctx.new_page()
+    page5.add_init_script(FAKE); page5.add_init_script(NET)
+    page5.route('**/api/brain', brain)
+    page5.on('pageerror', lambda e: errors.append(str(e) + ' ' + str(e.stack)[:400]))
+    page5.goto(URL); page5.wait_for_timeout(700)
+    def last5(): return page5.evaluate('window.__basbolo.S.lastSay || ""')
+    def stage5(): return page5.evaluate('window.__basbolo.S.stage')
+    def hear5(*alts):
+        page5.wait_for_function('!!window.__activeRec', timeout=12000)
+        page5.evaluate('a => window.__hear(a)', list(alts)); page5.wait_for_timeout(300)
+    page5.click('#orb'); hear5('ek kilo tamatar chahiye')
+    page5.wait_for_function("window.__basbolo.S.stage === 'netOff'", timeout=8000)
+    check('internet dheema ya band' in last5() and 'chalu kar doon' in last5(), 'offline: says so, offers to switch it on: ' + last5())
+    page5.screenshot(path=os.path.join(SHOTS, '43-net-off.png'))
+    hear5('haan tu kar de')
+    page5.wait_for_function('window.__net.on.length > 0', timeout=6000)
+    check('Wi-Fi chalu' in last5(), 'switches Wi-Fi on: ' + last5())
+    page5.wait_for_function("!['netOff', 'netWait', 'ask'].includes(window.__basbolo.S.stage)", timeout=12000)
+    check('tamatar' in last5().lower() or stage5() == 'real', 'internet back: carries on with the tamatar: ' + stage5() + ' / ' + last5())
+    print('  ...recipe, step by step')
+    page5.goto(URL); page5.wait_for_timeout(700)
+    page5.evaluate('window.__net.online = true')
+    page5.click('#orb'); hear5('paneer ki sabzi kaise banate hain')
+    page5.wait_for_function("window.__basbolo.S.stage === 'recipe'", timeout=12000)
+    check(page5.locator('.rsteps li').count() == 3 and 'saaman' in last5().lower(), 'recipe card + ingredients first: ' + last5())
+    hear5('aage')
+    check('Step 1' in last5() and page5.locator('.rsteps li.now').count() == 1, 'step 1: ' + last5())
+    hear5('aage')
+    check('Step 2' in last5(), 'step 2: ' + last5())
+    hear5('phir se')
+    check('Step 2' in last5() and 'phir se' in last5(), 'again: ' + last5())
+    page5.screenshot(path=os.path.join(SHOTS, '41-recipe.png'))
+    page5.click('[data-rc="video"]'); page5.wait_for_timeout(800)
+    check(page5.locator('.vid').count() == 2, 'video list shows')
+    page5.wait_for_timeout(1100); hear5('pehla wala chalao')
+    page5.wait_for_function('window.__net.yt.length > 0', timeout=8000)
+    check(page5.evaluate('window.__net.yt')[0] == 'https://www.youtube.com/watch?v=aaaaaaaaaa1', 'opens the first video in YouTube: ' + str(page5.evaluate('window.__net.yt')))
+    check(stage5() == 'recipe', 'recipe stays open after the video')
+    print('  ...bhajan: asks which god, then videos')
+    page5.goto(URL); page5.wait_for_timeout(700)
+    page5.evaluate('window.__net.online = true')
+    page5.click('#orb'); hear5('bhajan sunao')
+    page5.wait_for_function("window.__basbolo.S.stage === 'musicWho'", timeout=8000)
+    hear5('hanuman ji ke')
+    page5.wait_for_function("window.__basbolo.S.stage === 'videos'", timeout=12000)
+    check(page5.locator('.vid').count() == 2 and 'Pehla chalaoon' in last5(), 'bhajan videos: ' + last5())
+    page5.screenshot(path=os.path.join(SHOTS, '42-bhajans.png'))
+    hear5('haan')
+    page5.wait_for_function('window.__net.yt.length > 0', timeout=8000)
+    check('aaaaaaaaaa1' in page5.evaluate('window.__net.yt')[0], 'plays the first bhajan')
+    missing = [w for w in page5.evaluate('window.__basbolo.missingWords()') if w not in ('kamla',)]
+    check(not missing, 'recipe / bhajan / internet lines have Devanagari: ' + str(missing))
+    print('Flow 12: food from a restaurant (Android app): Swiggy restaurant -> dish ADD -> customise -> replace cart -> View Cart -> address -> stop before paying')
+    FOOD = r"""
+    window.__onb = true; window.BASBOLO_NATIVE = true;
+    try { localStorage.setItem('bb.profile', JSON.stringify({ done: true, lang: 'hinglish', name: 'Kamla', helper: { relation: 'Beti', name: 'Priya', number: '9876544321' } })); } catch (e) {}
+    window.__food = { opened: [], rings: [], typed: [] };
+    window.BasBoloShop = {
+      status: () => JSON.stringify({ guide: true, apps: { blinkit: true, zepto: false, instamart: false }, food: { swiggy: true, zomato: true }, whatsapp: true }),
+      food: (a, d) => { __food.opened.push(a + ':' + d); return true; },
+      typeSearch: (t) => { __food.typed.push(t); },
+      open: () => true, refresh() {}, back() {}, onboarded() {}, openGuideSettings() {},
+      ring: (k) => { __food.rings.push(k); },
+      net: () => JSON.stringify({ online: true, validated: true }),
+    };
+    window.__screen = (s) => window.dispatchEvent(new CustomEvent('bb-shop', { detail: s }));
+    window.__tap = (t) => window.dispatchEvent(new CustomEvent('bb-shoptap', { detail: t }));
+    """
+    page6 = ctx.new_page()
+    page6.add_init_script(FOOD); page6.add_init_script(FAKE)
+    page6.on('pageerror', lambda e: errors.append(str(e) + ' ' + str(e.stack)[:400]))
+    page6.goto(URL); page6.wait_for_timeout(500)
+    def last6(): return page6.evaluate('window.__basbolo.S.lastSay || ""')
+    def stage6(): return page6.evaluate('window.__basbolo.S.stage')
+    def rings6(): return page6.evaluate('window.__food.rings')
+    def hear6(*alts):
+        page6.wait_for_function('!!window.__activeRec', timeout=12000)
+        page6.evaluate('a => window.__hear(a)', list(alts)); page6.wait_for_timeout(250)
+    def screen6(s): page6.evaluate('s => window.__screen(s)', s); page6.wait_for_timeout(300)
+    page6.click('#orb'); hear6('khana mangwana hai')
+    page6.wait_for_function("window.__basbolo.S.stage === 'foodWhat'", timeout=8000)
+    check('Kya khana' in last6(), 'asks which dish: ' + last6())
+    hear6('biryani')
+    page6.wait_for_function('window.__food.opened.length > 0', timeout=12000)
+    check(page6.evaluate('window.__food.opened') == ['swiggy:biryani'], 'Swiggy opens on biryani: ' + str(page6.evaluate('window.__food.opened')))
+    old_cart = {'label': 'View Cart 2 items • ₹66', 'items': 2, 'total': 66}
+    restos = [{'key': 'r0', 'name': 'Biryani Blues', 'rating': '3.9', 'time': '30-35 mins', 'ad': False},
+              {'key': 'r1', 'name': 'Paradise Biryani', 'rating': '4.4', 'time': '20-25 mins', 'ad': False},
+              {'key': 'r2', 'name': 'Promo Place', 'rating': '4.9', 'time': '20-25 mins', 'ad': True}]
+    screen6({'app': 'instamart', 'screen': 'restos', 'products': [], 'restos': restos, 'cart': old_cart, 'buttons': [{'key': 'cart', 'label': old_cart['label']}]})
+    page6.wait_for_function("window.__basbolo.F.phase === 'restos'", timeout=8000)
+    check(rings6()[-1:] == ['r1'] and 'pehla Paradise Biryani, 4.4 star, 20 se 25 minute mein' in last6() and 'Promo' not in last6(), 'best rated first, no ads: ' + last6())
+    hear6('doosra')
+    check(rings6()[-1:] == ['r0'] and 'Biryani Blues' in last6(), 'doosra: ring moves: ' + last6())
+    page6.evaluate("window.__tap({ key: 'r1', onTarget: false })")
+    dishes = [{'key': 'd0', 'name': 'Veg Dum Biryani', 'price': 289, 'custom': True}, {'key': 'd1', 'name': 'Chicken Biryani', 'price': 365, 'custom': True}]
+    screen6({'app': 'swiggy', 'screen': 'menu', 'products': [], 'dishes': dishes, 'cart': old_cart, 'buttons': [{'key': 'cart', 'label': old_cart['label']}]})
+    page6.wait_for_function("window.__basbolo.F.phase === 'menu'", timeout=8000)
+    check(rings6()[-1:] == ['d0.add'] and 'Paradise Biryani ka menu' in last6() and '289 rupaye' in last6(), 'menu: ring on the dish ADD: ' + last6())
+    hear6('doosra dikhao')
+    check(rings6()[-1:] == ['d1.add'] and 'Chicken Biryani' in last6(), 'next dish: ' + last6())
+    page6.evaluate("window.__tap({ key: 'd1.add', onTarget: true })")
+    screen6({'app': 'swiggy', 'screen': 'custom', 'products': [], 'dishes': dishes, 'cart': old_cart, 'buttons': [{'key': 'additem', 'label': 'Add Item to cart'}]})
+    check(rings6()[-1:] == ['additem'] and 'Add item' in last6(), 'customise sheet: ring on Add item: ' + last6())
+    screen6({'app': 'swiggy', 'screen': 'replace', 'products': [], 'cart': None, 'buttons': [{'key': 'b0', 'label': 'No'}, {'key': 'replace', 'label': 'Replace'}]})
+    check(rings6()[-1:] == ['replace'] and 'pehle se' in last6(), 'old cart from another restaurant: asks, ring on Replace: ' + last6())
+    new_cart = {'label': 'View Cart 1 item • ₹365', 'items': 1, 'total': 365}
+    screen6({'app': 'swiggy', 'screen': 'menu', 'products': [], 'dishes': dishes[:1], 'cart': new_cart, 'buttons': [{'key': 'cart', 'label': new_cart['label']}]})
+    check(rings6()[-1:] == ['cart'] and 'Chicken Biryani cart mein' in last6(), 'added: ring on View Cart: ' + last6())
+    screen6({'app': 'instamart', 'screen': 'cart', 'products': [], 'cart': None, 'buttons': [{'key': 'proceed', 'label': 'Add address to proceed'}]})
+    check(rings6()[-1:] == ['proceed'] and 'pata' in last6(), 'cart: ring on the address button: ' + last6())
+    screen6({'app': 'instamart', 'screen': 'address', 'products': [], 'cart': None, 'buttons': [{'key': 'addr0', 'label': 'Home Flat 4'}]})
+    check(rings6()[-1:] == ['addr0'] and "'Home'" in last6(), 'address: ring on Home: ' + last6())
+    n_r = len(rings6())
+    screen6({'app': 'instamart', 'screen': 'cart', 'products': [], 'cart': None, 'buttons': [{'key': 'proceed', 'label': 'Place Order | ₹412'}]})
+    check(stage6() == 'done' and 'proceed' not in rings6()[n_r:] and rings6()[-1:] == [''] and 'PIN' in last6() and '412' in last6(), 'the order button is theirs: no ring, stop, honest: ' + last6())
+    check(page6.evaluate('window.__basbolo.histList()[0].kind') == 'food', 'food goes into the history tile')
+    print('  ...Zomato: we type the dish, ring the suggestion')
+    page6.wait_for_timeout(1100); page6.click('#orb'); hear6('zomato se pizza order karo')
+    page6.wait_for_function('window.__food.opened.length > 1', timeout=12000)
+    check(page6.evaluate('window.__food.opened')[-1] == 'zomato:pizza', 'Zomato opened: ' + str(page6.evaluate('window.__food.opened')))
+    screen6({'app': 'zomato', 'screen': 'search', 'query': 'Restaurant name or a dish...', 'products': [], 'cart': None, 'buttons': [{'key': 'b0', 'label': 'Restaurant name or a dish...'}]})
+    check(page6.evaluate('window.__food.typed') == ['pizza'], 'typed the dish: ' + str(page6.evaluate('window.__food.typed')))
+    screen6({'app': 'zomato', 'screen': 'search', 'query': 'pizza', 'products': [], 'cart': None, 'buttons': [{'key': 'b0', 'label': 'pizza'}, {'key': 'b1', 'label': 'Pizza Hut 4.1'}, {'key': 'b2', 'label': 'Pizza See all restaurants'}]})
+    check(rings6()[-1:] == ['b2'] and 'likh diya' in last6(), 'ring on "Pizza · See all restaurants": ' + last6())
+    print('  ...Home button: drops the food flow, back to the start screen')
+    page6.click('#homeBtn'); page6.wait_for_timeout(300)
+    check(stage6() == 'idle' and not page6.evaluate('window.__basbolo.F.on') and rings6()[-1:] == [''] and page6.locator('.tile').count() >= 3, 'home: flow stopped, ring off, tiles back')
+    check(not page6.is_visible('#homeBtn'), 'Home button hidden on the home screen')
+    page6.evaluate("window.__basbolo.handle(['ek kilo tamatar chahiye'])"); page6.wait_for_timeout(400)
+    check(page6.is_visible('#homeBtn'), 'Home button shows inside a flow')
+    page6.evaluate("window.__basbolo.handle(['home screen par chalo'])"); page6.wait_for_timeout(400)
+    check(stage6() == 'idle', 'home by voice')
+    check(page6.evaluate('window.__bbBack()') is False, "Android back on home: let the app minimize")
+    missing = [w for w in page6.evaluate('window.__basbolo.missingWords()') if w not in ('kamla', 'priya', 'paradise', 'blues', 'veg', 'dum', 'chicken', 'flat')]
+    check(not missing, 'food lines have Devanagari: ' + str(missing))
+    page6.screenshot(path=os.path.join(SHOTS, '44-home.png'))
     print('JS errors (all flows):', errors or 'none')
     check(not errors, 'no JS errors after the card flows')
     b.close()

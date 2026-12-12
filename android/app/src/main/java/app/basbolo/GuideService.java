@@ -21,7 +21,8 @@ import org.json.JSONObject;
  *  - reads what is on screen (products, prices, the cart bar, buttons) through {@link ShopScreen},
  *  - tells the conversation (app.js) what changed, as __bbNative.shop(screen) and __bbNative.shopTap(tap),
  *  - draws the haldi ring around the exact button to press ({@link RingView}),
- *  - can type the search for the person (the only thing it ever "does"; it never taps or pays).
+ *  - can type the search for the person, and, only when the person asks ("internet chalu kar do"), switch Wi-Fi or
+ *    mobile data on in the internet panel. Nothing else: it never taps inside other apps and never pays.
  * It never reads password/PIN/OTP fields: a screen with one is reported as "secure" and nothing else.
  */
 public class GuideService extends AccessibilityService {
@@ -81,6 +82,7 @@ public class GuideService extends AccessibilityService {
         if (root == null) return;
         CharSequence pkg = root.getPackageName();
         if (pkg == null || "app.basbolo".contentEquals(pkg)) { lastJson = ""; return; } // our own screens: nothing to read; send the shop again on return
+        if (isSettings(pkg.toString())) { tryNetToggle(root); return; } // settings: only the Wi-Fi / data switch, nothing is read or sent
         last = ShopScreen.read(root, getResources().getDisplayMetrics().heightPixels);
         String json = last.json();
         if (!json.equals(lastJson)) {
@@ -117,6 +119,66 @@ public class GuideService extends AccessibilityService {
             b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
             last.searchNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
         });
+    }
+
+    /* =================== "internet chalu kar do": the one switch Bas Bolo flips, and only when asked =================== */
+
+    private String netWant;     // "wifi" or "data"
+    private long netUntil;
+
+    private static boolean isSettings(String pkg) {
+        return pkg.equals("com.android.settings") || pkg.endsWith(".wirelesssettings");
+    }
+
+    /** The person asked Bas Bolo to switch the internet on; the internet panel is opening. */
+    void netToggle(String which) {
+        main.post(() -> { netWant = which; netUntil = android.os.SystemClock.uptimeMillis() + 15000; snapshot(); });
+    }
+
+    private void tryNetToggle(AccessibilityNodeInfo root) {
+        if (netWant == null) return;
+        if (android.os.SystemClock.uptimeMillis() > netUntil) { netWant = null; return; }
+        java.util.List<AccessibilityNodeInfo> all = new java.util.ArrayList<>();
+        collectAll(root, all, 0);
+        for (AccessibilityNodeInfo n : all) {
+            CharSequence t = n.getText();
+            if (t == null) continue;
+            String s = t.toString().toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{M}]", "");
+            boolean match = "wifi".equals(netWant) ? s.equals("wifi") || s.equals("वाईफ़ाई") || s.equals("वाईफाई")
+                    : s.equals("mobiledata") || s.equals("cellulardata") || s.equals("मोबाइलडेटा");
+            if (!match) continue;
+            // the row the label sits in: the first clickable parent; its switch tells us if it is already on
+            AccessibilityNodeInfo row = n;
+            for (int up = 0; row != null && !row.isClickable() && up < 6; up++) row = row.getParent();
+            if (row == null) return;
+            AccessibilityNodeInfo sw = findCheckable(row, 0);
+            if (sw == null) { Log.w(NativeVoice.TAG, "net toggle: no switch found, not tapping"); netWant = null; return; }
+            if (sw.isChecked()) { netWant = null; return; } // already on: never switch it off
+            boolean ok = row.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            if (!ok && sw != null) ok = sw.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            Log.i(NativeVoice.TAG, "net toggle " + netWant + ": " + ok);
+            netWant = null;
+            return;
+        }
+    }
+
+    private static void collectAll(AccessibilityNodeInfo n, java.util.List<AccessibilityNodeInfo> out, int depth) {
+        if (n == null || depth > 30 || out.size() > 600) return;
+        out.add(n);
+        for (int i = 0; i < n.getChildCount(); i++) collectAll(n.getChild(i), out, depth + 1);
+    }
+
+    /** The row's switch. Some phones (OnePlus) mark it checked but not checkable, so the class and id count too. */
+    private static AccessibilityNodeInfo findCheckable(AccessibilityNodeInfo n, int depth) {
+        if (n == null || depth > 6) return null;
+        CharSequence cls = n.getClassName();
+        String id = n.getViewIdResourceName() == null ? "" : n.getViewIdResourceName().toLowerCase(java.util.Locale.ROOT);
+        if (n.isCheckable() || (cls != null && cls.toString().contains("Switch")) || id.contains("switch")) return n;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo f = findCheckable(n.getChild(i), depth + 1);
+            if (f != null) return f;
+        }
+        return null;
     }
 
     /** Re-read the screen now and send it, even if nothing changed (the conversation asked). */

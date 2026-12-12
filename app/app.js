@@ -8,6 +8,7 @@ import * as N from './nlu.js';
 import * as RS from './realshop.js';
 import * as Calls from './calls.js';
 import * as Maps from './maps.js';
+import * as Md from './media.js';
 import { runOnboarding, savedProfile } from './onboarding.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -20,7 +21,9 @@ let GREETING = 'Namaste ji! Aaj main aapki kya seva kar sakta hoon?';
 function applyProfile(p) {
   if (!p) return;
   const nm = String(p.name || '').trim();
-  if (nm) GREETING = `Namaste ${/\bji$/i.test(nm) ? nm : `${nm} ji`}! Aaj main aapki kya seva kar sakta hoon?`;
+  // "Kamla ji", "आयुषा जी": the respect word in the same script as the name
+  S.name = !nm ? '' : /(\bji|जी)$/i.test(nm) ? nm : /[\u0900-\u097F]/.test(nm) ? `${nm} जी` : `${nm} ji`;
+  if (nm) GREETING = `Namaste ${S.name}! Aaj main aapki kya seva kar sakta hoon?`;
   S.slow = ['60 – 70', '70 se zyada'].includes(p.age);
   body.classList.toggle('big', S.slow);
   S.lang = p.lang || 'hindi';
@@ -40,7 +43,64 @@ const IS_NATIVE = !!window.BASBOLO_NATIVE; // the Android app: speech comes from
 let rec = null;
 function stopListening() {
   if (rec) { try { rec.abort(); } catch { /* already stopped */ } rec = null; }
+  if (barge) barge.cancel();
   body.classList.remove('listening');
+}
+
+/* =================== interrupting: the person talks over Bas Bolo =================== */
+// Like a person would: while Bas Bolo speaks, it keeps an ear open. The microphone hears Bas Bolo too, so the words heard
+// are compared with the sentence being spoken (media.js): our own words are echo; new words ("ruko", "nahi, do kilo")
+// mean the person is talking. Then Bas Bolo stops mid-sentence and listens to the rest.
+// OFF by default (12 Dec): on the phone, starting Android's recognizer while Bas Bolo speaks takes the audio focus
+// and beeps, so her voice stuttered and could stop half way ("turbulence"), and then nothing listened. Until a safer
+// way exists (mic level, no recognizer), interrupting = tapping the mic while she speaks. BASBOLO_BARGE='on' to try it.
+const CAN_BARGE = IS_NATIVE && window.BASBOLO_BARGE === 'on';
+let barge = null;
+function startBarge(spoken) {
+  if (!CAN_BARGE || !SR) return null;
+  const b = { spoken, hit: false, done: false, rec: null };
+  b.result = new Promise((r) => { b.resolve = (v) => { if (!b.done) { b.done = true; if (barge === b) barge = null; r(v); } }; });
+  b.cancel = () => {
+    b.stopped = true;
+    const r = b.rec; b.rec = null;
+    if (r) { try { r.abort(); } catch { /* gone */ } }
+    b.resolve({ error: 'aborted' });
+  };
+  // stop watching, quietly: Bas Bolo finished its sentence without being interrupted
+  b.stop = () => { if (!b.hit) b.cancel(); };
+  const watch = () => {
+    if (b.stopped) return;
+    const r = new SR(); b.rec = r;
+    r.lang = 'hi-IN'; r.continuous = false; r.interimResults = true; r.maxAlternatives = 5; r.quiet = true;
+    let finalAlts = null, interim = '';
+    r.onresult = (e) => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i];
+        if (res.isFinal) finalAlts = Array.from(res).map(a => a.transcript); else interim = res[0].transcript;
+      }
+      const latest = finalAlts?.[0] || interim;
+      if (!b.hit && latest && Md.isBargeIn(latest, b.spoken)) {
+        b.hit = true;
+        Voice.stop(); // stop mid-sentence, like a person who hears "ruko"
+        body.classList.remove('speaking'); body.classList.add('listening');
+        setStatus('Sun raha hoon… boliye');
+      }
+      if (b.hit && latest) showHeard(Md.stripEcho(latest, b.spoken), !finalAlts);
+    };
+    r.onend = () => {
+      if (b.rec === r) b.rec = null;
+      if (b.hit) {
+        body.classList.remove('listening');
+        const alts = (finalAlts || (interim ? [interim] : [])).map(a => Md.stripEcho(a, b.spoken)).filter(Boolean);
+        return b.resolve(alts.length ? { alts } : { error: 'no-speech' });
+      }
+      if (!b.stopped) setTimeout(watch, 150); // our own sentence ended the session: keep watching while we speak
+    };
+    try { r.start(); } catch { b.rec = null; }
+  };
+  barge = b;
+  watch();
+  return b;
 }
 function listenOnce() {
   return new Promise(resolve => {
@@ -72,11 +132,19 @@ function listenOnce() {
 }
 
 /* =================== speaking =================== */
-async function speak(text, rate, spoken) {
+// Resolves when the sentence is over. With `bargeIn`, returns the barge-in when the person spoke over us (their
+// words come in its .result), else null.
+async function speak(text, rate, spoken, bargeIn = false) {
   stopListening();
   body.classList.add('speaking');
+  const b = bargeIn ? startBarge(Voice.toDevanagari(spoken || text)) : null;
+  if (bargeIn && !b) setStatus('Rokna ho to mic dabaiye');
   await Voice.speak(text, rate, spoken);
   body.classList.remove('speaking');
+  if (!b) return null;
+  if (b.hit) return b; // (its result may already be in)
+  b.stop();
+  return null;
 }
 function interrupt() {
   S.gen++; stopListening(); Voice.stop(); body.classList.remove('speaking');
@@ -113,8 +181,17 @@ async function say(text, { listen = true, rate = 0.85, show = null, speech = nul
   S.lastSay = text; S.lastRate = rate;
   caption(show || text); setStatus('');
   clearTimeout(S.idleTimer);
-  await speak(text, rate, speech);
+  // only a question can be interrupted: a "listen: false" line is part of something already happening
+  const b = await speak(text, rate, speech, listen && !S.paused);
   if (g !== S.gen) return false;
+  if (b) {
+    const res = await b.result;
+    if (g !== S.gen || res.error === 'aborted') return false;
+    setStatus(idleStatus());
+    if (res.alts) { S.silences = 0; showHeard(res.alts[0]); handle(res.alts); return true; }
+    hear(g); // a sound but no words: listen properly
+    return true;
+  }
   if (listen && !S.paused) hear(g); else setStatus(idleStatus());
   return true;
 }
@@ -129,15 +206,20 @@ async function hear(g = ++S.gen) {
 }
 function onVoiceError(err) {
   if (err === 'aborted') return;
+  if (['netOff', 'netWait'].includes(S.stage)) return setStatus('Neeche button dabaiye, ya mic dabakar boliye');
   if (err === 'no-speech') {
     if (S.stage === 'guide') return armIdle(); // inside the other app: give time, nudge later
     if (S.stage === 'real') return realIdle();
+    if (S.stage === 'food') return foodIdle();
+    if (S.stage === 'recipe') return setStatus("Agla step: 'aage' boliye, ya mic dabaiye"); // cooking: no nagging
+    if (S.stage === 'videos' || S.stage === 'musicWho') return setStatus(idleStatus());
     S.silences++;
     if (S.silences <= 1) return say('Main sun raha hoon, aaram se boliye.');
     S.silences = 0;
     return say('Jab tayyar hon, mic dabaiye aur boliye.', { listen: false });
   }
   if (err === 'network') {
+    if (!netOk()) return netOff(null); // the phone itself is offline: say so, offer to switch it on
     // Chrome's speech service did not answer. Try once more quietly before saying anything.
     if (!S.netRetried) { S.netRetried = true; return hear(); }
     S.netRetried = false;
@@ -217,7 +299,16 @@ function applyAI(r, alts) {
       say(r.say, { speech: r.say_hi || null });
       return true;
     }
-    case 'outOfScope': case 'unknown':
+    case 'recipe':
+      recipeFlow(alts, r.topic || '', r.topic_hi || '');
+      return true;
+    case 'music': {
+      const m = Md.musicIn(alts) || { kind: /bhajan|aarti|kirtan|भजन|आरती|कीर्तन/i.test(`${alts.join(' ')} ${r.topic}`) ? 'bhajan' : 'song', deity: null, query: null };
+      if (r.topic && !m.query) { m.deity = Md.deityIn([r.topic]); m.query = m.deity ? m.deity.query : r.topic; }
+      musicFlow(m);
+      return true;
+    }
+    case 'question': case 'outOfScope': case 'unknown':
       if (!r.say) return false;
       say(r.say, { speech: r.say_hi || null });
       return true;
@@ -225,13 +316,15 @@ function applyAI(r, alts) {
   }
 }
 
-const STAGE_FOR_BRAIN = { idle: 'ask', ask: 'ask', who: 'who', qty: 'qty', budget: 'budget', options: 'options', confirm: 'confirm', guide: 'guide', done: 'ask', callConfirm: 'guide', callWho: 'who', callPick: 'guide', calling: 'guide', mapWhere: 'who', mapConfirm: 'guide' };
+const STAGE_FOR_BRAIN = { idle: 'ask', ask: 'ask', who: 'who', qty: 'qty', budget: 'budget', options: 'options', confirm: 'confirm', guide: 'guide', done: 'ask', callConfirm: 'guide', callWho: 'who', callPick: 'guide', calling: 'guide', mapWhere: 'who', mapConfirm: 'guide', recipe: 'ask', musicWho: 'ask', videos: 'ask', netOff: 'confirm', netWait: 'confirm', sosConfirm: 'confirm', sosAfter: 'confirm', foodWhat: 'ask', food: 'guide' };
 async function handle(alts) {
+  // "home par chalo" works from anywhere, even while a search is running (the search sees the stage change and stops)
+  if (Md.goHomeIn(alts) && !(R.on && R.phase === 'checkout') && !(F.on && F.phase === 'checkout')) return goHome();
   if (S.stage === 'searching' || S.stage === 'opening') return;
   if (S.stage === 'idle') { body.classList.remove('idle'); S.stage = 'ask'; renderSuggest(); }
   if (S.stage === 'calling') { // they came back and spoke: the call / route part is over
-    C.on = M.on = false; clearTimeout(C.timer); clearTimeout(M.timer);
-    try { Shop?.ring(''); } catch { /* app gone */ }
+    C.on = M.on = E.on = false; clearTimeout(C.timer); clearTimeout(M.timer); clearTimeout(E.timer);
+    ring('');
     S.stage = 'done';
   }
   const real = S.stage === 'real';
@@ -244,11 +337,29 @@ async function handle(alts) {
     if (u.type === 'yes') return allowPerm();
     if (u.type === 'no') return denyPerm();
   }
+  if (S.stage === 'sosConfirm') return sosHear(u, alts);
+  if (S.stage === 'sosAfter') return sosAfterHear(u, alts);
+  const sos = Md.emergencyIn(alts);
+  if (sos === 'strong' || (sos === 'soft' && !['guide', 'real', 'food'].includes(S.stage))) return emergencyFlow(false);
+  if (S.stage === 'netOff' || S.stage === 'netWait') return netOffHear(u, alts);
+  if (S.stage === 'foodWhat') return foodWhatHear(u, alts);
+  if (S.stage === 'food') return foodHear(u, alts);
+  if (S.stage === 'recipe') return recipeHear(u, alts);
+  if (S.stage === 'musicWho') return musicWhoHear(u, alts);
+  if (S.stage === 'videos') return videosHear(u, alts);
   if (S.stage === 'callConfirm') return callConfirmHear(u);
   if (S.stage === 'callWho') return u.type === 'no' || u.type === 'quit' ? endChat() : realCall(alts, true);
   if (S.stage === 'callPick') return callPickHear(u, alts);
   if (S.stage === 'mapConfirm') return mapConfirmHear(u, alts);
   if (S.stage === 'mapWhere') return u.type === 'no' || u.type === 'quit' ? endChat() : realRoute(alts, true);
+  if (!['qty', 'budget', 'real', 'guide'].includes(S.stage)) {
+    const dish = Md.recipeIn(alts);
+    if (dish !== null) { S.queue = []; return recipeFlow(alts, dish); }
+    const mus = Md.musicIn(alts);
+    if (mus) { S.queue = []; return musicFlow(mus); }
+    const food = Md.foodIn(alts);
+    if (food) { S.queue = []; return foodFlow(food); }
+  }
   if (canMaps() && ['idle', 'ask', 'done'].includes(S.stage) && !u.wants?.length && Maps.isRoute(alts)) { S.queue = []; return realRoute(alts); }
   if (canRealCall() && (u.type === 'call' || Calls.isCall(alts)) && !['qty', 'budget', 'real'].includes(S.stage)) { S.queue = []; return realCall(alts); }
   if (u.wants?.length && changeMind(u) !== false) return;
@@ -324,6 +435,7 @@ function wantMany(wants) {
 function leaveTo(prefix, next) {
   interrupt(); clearInterval(S.callTimer);
   if (R.on) { realEnd(); Shop.back(); }
+  if (F.on) foodEnd();
   S.step = null; S.hl = false; hideSpot();
   $('#float').hidden = true; $('#perm').hidden = true; S.permOpen = false;
   S.mode = 'assistant'; body.dataset.mode = 'assistant'; showHeard('');
@@ -370,6 +482,7 @@ function askHear(u) {
 }
 const HOW_MUCH = { weight: "Jaise 'ek kilo' ya 'aadha kilo'.", volume: "Jaise 'ek litre'.", count: "Jaise 'ek' ya 'do'.", grams: "Jaise 'ek dibba'." };
 function want(cat, budget, item = null, qty = null) {
+  if (!netOk()) return netOff(() => want(cat, budget, item, qty)); // shops, prices and the voice all need the internet
   S.task = 'shop';
   S.cat = cat; S.fails = 0; S.advised = false; S.chosen = null; S.options = []; S.best = null;
   if (cat.shops) {
@@ -615,6 +728,8 @@ async function advance() {
 }
 async function finish() {
   S.step = null; S.stage = 'done'; hideSpot();
+  if (S.item) histAdd({ kind: 'sabzi', title: N.lineText({ item: S.item, qty: S.qty }), sub: S.chosen?.brand || '', say: `${N.lineText({ item: S.item, qty: S.qty })} chahiye` });
+  else if (S.cat) histAdd({ kind: 'shop', title: S.chosen?.title || cap(S.cat.name), sub: appName(), say: `${S.cat.name} chahiye` });
   $('#showMe').hidden = true;
   setBz('checkout'); placeFloat(null);
   if (S.queue.length) return continueQueue('Bahut badhiya! Payment aap baad mein khud chuniyega.');
@@ -623,6 +738,7 @@ async function finish() {
 }
 async function finishCall() {
   clearInterval(S.callTimer);
+  if (S.person) histAdd({ kind: 'call', title: `${S.person.name} ko video call`, sub: 'Baat-Cheet', say: `${S.person.name} ko video call karni hai` });
   S.step = null; S.stage = 'done'; hideSpot();
   $('#showMe').hidden = true;
   setChat('list'); placeFloat(null);
@@ -713,6 +829,25 @@ function wrongTap() {
 // Rule 3: we stop before payment, and never look at a screen with a PIN/OTP/password box.
 // Without the app, the service, a shop app or internet, the sample shops (Jhatpat etc.) are the backup.
 const Shop = window.BasBoloShop || null;
+// The haldi ring in the other app. Remembered for "Mujhe dikhao"; data-guiding shows that button on the bubble.
+function ring(key) {
+  S.ringKey = key || '';
+  const on = !!key || R.on || C.on || M.on || E.on || F.on;
+  if (on) body.dataset.guiding = '1'; else delete body.dataset.guiding;
+  try { Shop?.ring?.(key || ''); } catch { /* app gone */ }
+}
+// "Mujhe dikhao" on the bubble: the ring again, and the step said again
+function showMeReal() {
+  if (!(R.on || C.on || M.on || E.on || F.on)) return;
+  interrupt();
+  if (S.ringKey) ring(S.ringKey);
+  try { Shop?.refresh?.(); } catch { /* app gone */ }
+  if (R.on && ['add', 'cart', 'checkout'].includes(R.phase)) return realRepeat('Ye dekhiye.');
+  if (F.on) return foodRepeat('Ye dekhiye.');
+  const line = S.lastSay || 'Main dekh raha hoon.';
+  return say(S.ringKey && !line.startsWith('Ye dekhiye') ? `Ye dekhiye, peela gola yahan hai. ${line}` : line, { listen: false });
+}
+window.addEventListener('bb-showme', showMeReal);
 const R = { on: false, phase: null, list: [], pick: null, spec: null, askedGuide: false, pending: null, app: null, results: {}, compare: [] };
 let shopNow = null;
 const APPS = { blinkit: 'Blinkit', zepto: 'Zepto', instamart: 'Instamart' };
@@ -844,7 +979,7 @@ async function realOrder(app) {
 }
 function realEnd() {
   R.on = false; R.phase = null; R.waiter = null; clearTimeout(R.timer); clearTimeout(R.idle);
-  try { Shop?.ring(''); } catch { /* app gone */ }
+  ring('');
 }
 async function realNoResults(everywhere = false) {
   if (!R.on || !(R.phase === 'opening' || everywhere)) return;
@@ -857,11 +992,17 @@ async function realNoResults(everywhere = false) {
 
 function onShop(scr) {
   shopNow = scr;
+  if (E.on && scr && scr.app === 'whatsapp') return onSosScreen(scr);
   if (C.on && scr && (scr.app === 'whatsapp' || scr.app === 'dialer')) return onCallScreen(scr);
   if (M.on && scr && scr.app === 'maps') return onMapScreen(scr);
+  if (F.on && scr) { // Swiggy's food screens we could not tell from Instamart come as 'instamart'
+    const fa = scr.app === 'instamart' ? 'swiggy' : scr.app;
+    if (fa === F.app) return onFoodScreen({ ...scr, app: fa });
+    return;
+  }
   if (!R.on || !scr || scr.app === 'whatsapp') return;
   if (scr.screen === 'secure') {
-    Shop.ring('');
+    ring('');
     if (!R.said.secure) { R.said.secure = true; say('Is screen par main kuch nahi dekhta. PIN, OTP ya password sirf aap khud daaliye, kisi ko mat bataiye, mujhe bhi nahi.', { listen: false }); }
     return;
   }
@@ -879,12 +1020,12 @@ function onShop(scr) {
   if (scr.cart?.total) R.total = scr.cart.total;
   if (scr.screen === 'payment') return realFinish('payment');
   if (scr.screen === 'login' && !['login', 'done', 'recommend'].includes(R.phase)) {
-    R.phase = 'login'; Shop.ring(''); renderReal();
+    R.phase = 'login'; ring(''); renderReal();
     return say(`${appLabel(R.app)} pehle aapka phone number maang raha hai. Ye sirf ek baar hota hai. Number aur OTP aap khud daaliye, ya ghar mein kisi se madad lijiye. OTP main kabhi nahi padhta.`, { listen: false });
   }
   if (R.phase === 'opening' && (scr.screen === 'results' || scr.screen === 'sheet') && scr.products.length) return realResults(scr);
   if (R.phase === 'add') return realAdd(scr);
-  if (R.phase === 'cart' && scr.screen === 'cart') return realFinish('cart');
+  if (['cart', 'checkout'].includes(R.phase) && ['cart', 'address'].includes(scr.screen)) return realCheckout(scr);
 }
 
 function realResults(scr) {
@@ -911,7 +1052,7 @@ function realChoose(o) {
   R.pick = o; R.phase = 'add'; R.lastQty = o.qty; R.sheet = null; R.nudges = 0;
   S.chosen = { title: `${o.say} · ${o.packText}`, price: o.total };
   renderReal();
-  Shop.ring(`${o.key}.add`);
+  ring(`${o.key}.add`);
   const times = o.packs > 1 ? ` ${R.spec.label} ke liye ${o.packs} packet chahiye. Pehle ek baar dabaiye, phir main batata hoon.` : '';
   const btn = ADD_WORD[R.app] || ADD_WORD.blinkit;
   return say(`Theek hai, ${o.say}. ${appLabel(R.app)} mein iske ${btn} par peela gola dikh raha hai. Us par dabaiye.${times}`,
@@ -925,17 +1066,17 @@ function realAdd(scr) {
     if (!v) return;
     if (!R.sheet || !RS.same(R.sheet, v)) {
       R.sheet = v; R.lastQty = v.qty;
-      Shop.ring(`${v.key}.add`);
+      ring(`${v.key}.add`);
       const n = v.packs > 1 ? ` Ise ${v.packs} baar dabana hai.` : '';
       return say(`Yahan alag alag packet hain. ${RS.sizeSay(v.size)} wala ${v.price} rupaye ka sahi rahega. Uske 'ADD' par dabaiye.${n}`);
     }
     const cur = scr.products.find(p => RS.same(p, R.sheet));
     if (!cur) return;
-    if (cur.key !== R.sheet.key) { R.sheet.key = cur.key; Shop.ring(`${cur.key}.add`); }
+    if (cur.key !== R.sheet.key) { R.sheet.key = cur.key; ring(`${cur.key}.add`); }
     if (cur.inCart && cur.qty >= R.sheet.packs) {
       if (R.said.sheetDone) return;
       R.said.sheetDone = true; R.total = R.total || cur.price * cur.qty;
-      Shop.ring('');
+      ring('');
       return say(`${nextPraise()} Ho gaya. Ab is parde ke upar khaali jagah par dabaiye, ya phone ka peeche wala button.`);
     }
     if (cur.inCart && cur.qty > R.lastQty) { R.lastQty = cur.qty; return say(`${nextPraise()} Ek aur baar plus par dabaiye.`); }
@@ -944,7 +1085,7 @@ function realAdd(scr) {
   if (R.sheet && R.said.sheetDone) return realToCart(); // the sheet is closed and the packs are in
   const cur = scr.products.find(p => RS.same(p, o));
   if (!cur) return;
-  if (cur.key !== o.key) { o.key = cur.key; Shop.ring(`${cur.key}.add`); }
+  if (cur.key !== o.key) { o.key = cur.key; ring(`${cur.key}.add`); }
   if (cur.inCart && cur.qty >= o.packs) return realToCart();
   if (cur.inCart && cur.qty > R.lastQty) {
     R.lastQty = cur.qty;
@@ -955,19 +1096,47 @@ function realAdd(scr) {
 function realToCart() {
   R.phase = 'cart'; R.nudges = 0;
   renderReal();
-  Shop.ring('cart');
+  ring('cart');
   return say(`${nextPraise()} ${cap(R.spec.label)} cart mein aa gaya. Ab neeche hare 'View cart' button par dabaiye.`,
     { show: "Cart mein aa gaya! Ab 'View cart' dabaiye." });
+}
+// After 'View cart': walk them to the payment page, one button at a time (they press every button themselves).
+function realCheckout(scr) {
+  if (R.phase !== 'checkout') { R.phase = 'checkout'; R.said.addr = ''; R.said.proceed = ''; R.nudges = 0; renderReal(); }
+  if (scr.screen === 'address') {
+    const rows = (scr.buttons || []).filter(b => /^addr\d/.test(b.key));
+    if (!rows.length || R.said.addr === 'shown') return;
+    R.said.addr = 'shown'; R.said.proceed = '';
+    ring('addr0');
+    const name = String(rows[0].label || '').split(/[\s,]+/)[0] || 'Home';
+    return say(`Ab pata chuniye. Pehla saved pata '${name}' hai, us par peela gola hai.${rows.length > 1 ? ' Agar aapka pata neeche wala hai, to us par dabaiye.' : ''} Naya pata daalna ho to ghar mein kisi se madad lijiye.`,
+      { listen: false, show: `Apna pata chuniye: '${name}' par peela gola hai` });
+  }
+  const btn = (scr.buttons || []).find(b => b.key === 'proceed');
+  if (!btn) return;
+  const kind = /address|pata/i.test(btn.label) ? 'addr' : 'pay';
+  if (R.said.proceed === kind) return;
+  R.said.proceed = kind;
+  if (kind === 'addr') R.said.addr = '';
+  ring('proceed');
+  const total = R.total ? `, kul ${R.total} rupaye` : '';
+  if (kind === 'addr') {
+    return say(`${nextPraise()} Ye aapka cart hai${total}. Ab neeche hare button par dabaiye, phir ghar ka pata chunenge.`,
+      { listen: false, show: `Neeche hara button dabaiye: '${btn.label}'` });
+  }
+  return say(`Pata ho gaya${total}. Ab neeche hare button par dabaiye. Uske baad payment ka page aayega, wahan main ruk jaunga. Payment aap khud chunenge.`,
+    { listen: false, show: `Ab neeche hara button dabaiye: '${btn.label}'` });
 }
 async function realFinish(where) {
   if (R.phase === 'done') return;
   R.phase = 'done'; clearTimeout(R.timer); clearTimeout(R.idle);
-  Shop.ring('');
+  ring('');
+  histAdd({ kind: 'sabzi', title: R.spec.label, sub: appLabel(R.app), say: `${R.spec.label} chahiye` });
   renderReal();
   const total = R.total ? `, kul ${R.total} rupaye` : '';
   const h = RS.profile().helper;
   const wa = h?.number ? ` Kya main ${h.name || 'unhe'} ko WhatsApp par ye list taiyaar kar doon? Bhejne ke liye Send aap khud dabayenge.` : ' Wapas aane ke liye mujhe dabaiye.';
-  const lead = where === 'payment' ? 'Yahan payment ka kadam hai.' : `Bahut badhiya! Cart mein ${R.spec.label} aa gaya${total}. Ab sirf pata aur payment bacha hai.`;
+  const lead = where === 'payment' ? `Yahan payment ka kadam hai${total}.` : `Bahut badhiya! Cart mein ${R.spec.label} aa gaya${total}. Ab sirf pata aur payment bacha hai.`;
   await say(`${lead} Payment aap khud chuniye, Cash on Delivery ya UPI. Main PIN ya OTP kabhi nahi poochunga.${wa}`,
     { listen: !!h?.number, show: `${where === 'payment' ? 'Payment' : 'Ab sirf pata aur payment'} aap khud chuniye. PIN kabhi nahi.${h?.number ? ` ${h.name || 'Helper'} ko WhatsApp karein?` : ''}` });
 }
@@ -1012,16 +1181,17 @@ function realRepeat(prefix = 'Koi baat nahi.') {
   Shop.refresh();
   if (R.phase === 'add') {
     const k = R.sheet && !R.said.sheetDone ? R.sheet.key : R.pick.key;
-    Shop.ring(`${k}.add`);
+    ring(`${k}.add`);
     return say(`${prefix} ${appLabel(R.app)} mein peela gola dekhiye. Uske andar wale button par dabaiye.`);
   }
-  if (R.phase === 'cart') { Shop.ring('cart'); return say(`${prefix} Neeche hare patte par 'View cart' likha hai. Peele gole ke andar dabaiye.`); }
+  if (R.phase === 'cart') { ring('cart'); return say(`${prefix} Neeche hare patte par 'View cart' likha hai. Peele gole ke andar dabaiye.`); }
+  if (R.phase === 'checkout') { if (S.ringKey) ring(S.ringKey); return say(`${prefix} Peela gola dekhiye, uske andar wale button par dabaiye.`); }
   if (R.phase === 'opening' || R.phase === 'comparing') return say('Dukaan khul rahi hai, bas ek pal.', { listen: false });
   return say(`${prefix} Bataiye, main kya karoon?`);
 }
 function realIdle() {
   clearTimeout(R.idle);
-  if (!R.on || !['add', 'cart'].includes(R.phase)) return;
+  if (!R.on || !['add', 'cart', 'checkout'].includes(R.phase)) return;
   R.idle = setTimeout(() => {
     if (!R.on || R.nudges >= 2) return;
     R.nudges++;
@@ -1033,8 +1203,11 @@ function realQuit() {
   return leaveTo('Theek hai, rehne dete hain.', S.queue.shift() || null);
 }
 function onShopTap(t) {
+  if (E.on && t && (t.onTarget || t.key === 'send')) return sosSent();
   if (M.on && t && (t.onTarget || t.key === 'start')) return routeStarted();
+  if (C.on && t && t.key === 'callmenu') return; // the menu is opening: the next step comes with the next screen
   if (C.on && t && (t.onTarget || (t.key && t.key === (C.kind === 'video' ? 'video' : 'dial')))) return callStarted();
+  if (F.on && t) return foodTap(t);
   if (!R.on || !t) return;
   // in the list: tapping a product's ADD themselves = choosing it
   if (R.phase === 'pick' && /^p\d+(\.add)?$/.test(t.key || '')) {
@@ -1050,6 +1223,7 @@ function onShopTap(t) {
 window.addEventListener('bb-shop', (e) => onShop(e.detail));
 window.addEventListener('bb-shoptap', (e) => onShopTap(e.detail));
 window.addEventListener('bb-guide', async (e) => {
+  if (G.wait) return G.wait(e.detail); // a call / Maps asked for it (ensureGuide)
   const sp = R.pending;
   if (!sp) return;
   R.pending = null;
@@ -1121,32 +1295,61 @@ function callPickHear(u, alts) {
 }
 async function startRealCall() {
   const p = C.person;
+  if (C.kind === 'video' && !netOk()) return netOff(() => startRealCall()); // WhatsApp video needs the internet; a phone call does not
   C.ringed = false; S.stage = 'calling';
   renderCallCard(true);
+  // the haldi ring on the call button needs the guide service: ask for it now if it is off
+  const ringOk = await ensureGuide(C.kind === 'video' ? 'WhatsApp' : 'Phone ke app');
+  if (S.stage !== 'calling') return;
   if (C.kind === 'video') {
-    await say('Theek hai, WhatsApp kholta hoon. Upar camera wala button dikhaunga.', { listen: false });
+    await say(ringOk ? 'Theek hai, WhatsApp kholta hoon. Upar call wale button par peela gola dikhaunga.'
+      : "Theek hai, WhatsApp kholta hoon. Wahan upar right mein phone wala button dabaiye, phir 'Video call' chuniye.", { listen: false });
     if (S.stage !== 'calling') return;
     if (Shop.whatsapp(p.number, '')) { C.on = true; armCallTimeout(); return; }
     C.kind = 'voice'; // no WhatsApp: a normal call instead
   }
-  await say('Theek hai, phone ka app kholta hoon. Number likh diya hai. Neeche hara call button dabaiye.', { listen: false });
+  await say(ringOk ? 'Theek hai, phone ka app kholta hoon. Number likh diya hai. Hare call button par peela gola dikhaunga.'
+    : 'Theek hai, phone ka app kholta hoon. Number likh diya hai. Neeche hara call button dabaiye.', { listen: false });
   if (S.stage !== 'calling') return;
   if (!Shop.dial(p.number)) return say('Maaf kijiye, phone ka app nahi khul paaya.', { listen: false });
   C.on = true; armCallTimeout();
 }
 function armCallTimeout() {
   clearTimeout(C.timer);
-  C.timer = setTimeout(() => { if (C.on) { C.on = false; Shop.ring(''); S.stage = 'done'; } }, 45000);
+  C.timer = setTimeout(() => { if (C.on) { C.on = false; ring(''); S.stage = 'done'; } }, 45000);
 }
 function onCallScreen(scr) {
-  const key = C.kind === 'video' ? 'video' : scr.app === 'dialer' ? 'dial' : 'voice';
-  if (C.ringed || !scr.buttons?.some(b => b.key === key)) return;
-  C.ringed = true;
-  Shop.ring(key);
-  if (C.kind === 'video') say('WhatsApp mein upar camera wale button par peela gola hai. Use dabaiye, video call lag jaayegi.', { listen: false });
+  const has = (k) => scr.buttons?.some(b => b.key === k);
+  if (scr.app === 'whatsapp' && C.kind === 'video') {
+    if (has('video')) {
+      if (C.ringed === 'video') return;
+      const menu = C.ringed === 'menu';
+      C.ringed = 'video'; ring('video');
+      return say(menu ? "Ek chhota menu khula hai. Usme 'Video call' par peela gola hai. Use dabaiye."
+        : 'WhatsApp mein upar camera wale button par peela gola hai. Use dabaiye, video call lag jaayegi.', { listen: false });
+    }
+    // newer WhatsApp: one phone button at the top that opens a little menu
+    if (has('callmenu') && C.ringed !== 'menu') {
+      const again = C.ringed === 'video'; // the menu closed without a choice
+      C.ringed = 'menu'; ring('callmenu');
+      return say(again ? "Upar phone wale button ko phir se dabaiye, aur 'Video call' chuniye."
+        : "WhatsApp khul gaya. Upar right mein phone wale button par peela gola hai. Use dabaiye, ek chhota menu khulega.", { listen: false });
+    }
+    return;
+  }
+  const key = scr.app === 'dialer' ? 'dial' : has('voice') ? 'voice' : 'callmenu';
+  if (!has(key) || C.ringed === key || (C.ringed && !(C.ringed === 'callmenu' && key === 'voice'))) return;
+  const fromMenu = C.ringed === 'callmenu';
+  C.ringed = key;
+  ring(key);
+  if (key === 'callmenu') return say('WhatsApp khul gaya. Upar right mein phone wale button par peela gola hai. Use dabaiye, ek chhota menu khulega.', { listen: false });
+  say(fromMenu ? "Ek chhota menu khula hai. Usme 'Voice call' par peela gola hai. Use dabaiye." : 'Neeche hare call button par peela gola hai. Use dabaiye, call lag jaayegi.', { listen: false });
 }
 function callStarted() {
-  C.on = false; clearTimeout(C.timer); Shop.ring('');
+  C.on = false; clearTimeout(C.timer); ring('');
+  const p = C.person;
+  if (p && !p.sos) histAdd({ kind: 'call', title: `${p.name} ko ${C.kind === 'video' ? 'video call' : 'phone'}`, sub: C.kind === 'video' ? 'WhatsApp' : 'Phone',
+    say: C.kind === 'video' ? `${p.name} ko video call karni hai` : `${p.name} ko phone lagao` });
   interrupt(); S.stage = 'done'; renderCallCard(true, true);
   caption(`${C.person?.name || ''} ko call ja rahi hai…`.trim()); // quiet from here: they are on a call
 }
@@ -1201,23 +1404,27 @@ function mapConfirmHear(u, alts) {
   return say('Raasta dikhaun? Haan ya nahi boliye.');
 }
 async function startRoute() {
+  if (!netOk()) return netOff(() => startRoute());
   M.ringed = false; S.stage = 'calling';
   renderMap(true);
+  await ensureGuide('Google Maps');
+  if (S.stage !== 'calling') return;
   await say('Theek hai, Google Maps kholta hoon. Raasta ban jaaye to neeche Start button dikhaunga.', { listen: false });
   if (S.stage !== 'calling') return;
   if (!Shop.maps(M.place, M.mode)) { S.stage = 'done'; return say('Maaf kijiye, Google Maps nahi khul paaya.', { listen: false }); }
   M.on = true;
   clearTimeout(M.timer);
-  M.timer = setTimeout(() => { if (M.on) { M.on = false; Shop.ring(''); S.stage = 'done'; } }, 60000);
+  M.timer = setTimeout(() => { if (M.on) { M.on = false; ring(''); S.stage = 'done'; } }, 60000);
 }
 function onMapScreen(scr) {
   if (M.ringed || !scr.buttons?.some(b => b.key === 'start')) return;
   M.ringed = true;
-  Shop.ring('start');
+  ring('start');
   say('Raasta taiyaar hai. Neeche Start button par peela gola hai. Use dabaiye, phir Google Maps bolkar raasta batayega.', { listen: false });
 }
 function routeStarted() {
-  M.on = false; clearTimeout(M.timer); Shop.ring('');
+  M.on = false; clearTimeout(M.timer); ring('');
+  if (M.place && M.place !== 'Home') histAdd({ kind: 'maps', title: `${M.place} ka raasta`, sub: 'Google Maps', say: `${M.place} jaana hai` });
   interrupt(); S.stage = 'done'; renderMap(true, true);
   caption('Google Maps raasta bata raha hai…');
 }
@@ -1226,6 +1433,638 @@ function renderMap(going = false, started = false) {
   panel(`<div class="done-card"><div class="tick" style="background:#1A73E8"><svg class="ic"><use href="#i-pin"/></svg></div>
     <h3>${where ? esc(where) : 'Kahan jaana hai?'}</h3><p>Google Maps · ${esc(MODE_SAY[M.mode])}</p>
     <div class="stats"><span>${started ? 'Raasta shuru…' : going ? 'Start ka button aap dabayenge' : where ? "'Haan' boliye" : 'Jagah ka naam boliye'}</span></div></div>`);
+}
+
+/* =================== the ring needs the guide service: ask once, at the moment it is needed =================== */
+const G = { wait: null, t: null };
+// true if the haldi ring can be drawn in other apps; asks for the accessibility permission once if not
+async function ensureGuide(where) {
+  if (!IS_NATIVE || !Shop?.status) return false;
+  let st = {};
+  try { st = JSON.parse(Shop.status()); } catch { /* old app */ }
+  if (st.guide) return true;
+  if (R.askedGuide) return false;
+  R.askedGuide = true;
+  await say(`${where} mein sahi button par peela gola dikhane ke liye mujhe ek baar ijazat chahiye. Agli screen par 'Bas Bolo: button dikhana' chalu kijiye, phir wapas aaiye.`,
+    { listen: false, show: 'Peela gola dikhane ke liye ek baar ijazat chahiye.' });
+  return new Promise((res) => {
+    G.wait = (on) => { G.wait = null; clearTimeout(G.t); res(!!on); };
+    G.t = setTimeout(() => G.wait && G.wait(false), 120000);
+    Shop.openGuideSettings();
+  });
+}
+
+/* =================== 8. recipes, step by step (Claude) =================== */
+// "Paneer ki sabzi kaise banate hain?" -> Claude writes a simple home recipe. Bas Bolo reads what is needed, then one
+// step at a time, waiting for "aage" (hands are busy in the kitchen). Real YouTube videos of the dish load alongside.
+const K = { dish: '', data: null, step: -1, videos: null, videosP: null, videosShown: false, vq: '' };
+const STEP_WORD = 'Step';
+async function recipeFlow(alts, dish = '', dishHi = '') {
+  interrupt();
+  S.task = 'recipe'; S.fails = 0;
+  dish = String(dish || '').trim();
+  if (!netOk()) return netOff(() => recipeFlow(alts, dish, dishHi));
+  const q = `${dish || alts[0]} recipe hindi`;
+  if (!AI.ready) return openSearch(q, `${dish || 'is'} ki vidhi`);
+  Object.assign(K, { dish, data: null, step: -1, videos: null, videosShown: false, vq: q });
+  if (dish && dishHi) Voice.learn(dish, dishHi);
+  S.stage = 'searching'; renderRecipeLoading();
+  const p = ai('recipe', { heard: alts, dish }, 45000);
+  K.videosP = ai('videos', { query: q, kind: 'recipe' }, 45000).then((r) => {
+    K.videos = r?.videos || [];
+    if (S.stage === 'recipe' && K.videosShown) renderRecipe();
+    return K.videos;
+  });
+  await say(dish ? `Zaroor! ${cap(dish)} banana sikhata hoon. Bas ek pal, vidhi taiyaar kar raha hoon.` : 'Zaroor! Bas ek pal, vidhi taiyaar kar raha hoon.',
+    { listen: false, show: 'Ji zaroor, vidhi taiyaar kar raha hoon…' });
+  const r = await p;
+  if (S.stage !== 'searching' || S.task !== 'recipe') return;
+  if (!r) return openSearch(q, `${dish || 'is'} ki vidhi`); // Claude did not answer (server down, or older server): YouTube still helps
+  if (!r.found || !r.steps?.length) {
+    S.stage = 'ask'; renderSuggest();
+    return say('Maaf kijiye, iski vidhi abhi nahi bana paaya. Kisi aur cheez ka naam boliye.');
+  }
+  K.data = r; K.dish = r.dish || dish; K.step = -1;
+  histAdd({ kind: 'recipe', title: cap(K.dish), sub: 'Vidhi', say: `${K.dish} kaise banate hain` });
+  Voice.learn(K.dish.toLowerCase(), r.dish_hi);
+  S.stage = 'recipe'; renderRecipe();
+  Voice.prefetch([stepSpeech(0)]);
+  const time = r.minutes ? `Ise banane mein lagbhag ${r.minutes} minute lagte hain.` : '';
+  const timeHi = r.minutes ? `इसे बनाने में लगभग ${r.minutes} मिनट लगते हैं।` : '';
+  return say(`${cap(K.dish)}. ${time} ${r.ingredients_say} Saaman taiyaar ho jaaye to 'aage' boliye, main pehla step bataunga.`,
+    { show: `${cap(K.dish)}: pehle saaman dekh lijiye. Taiyaar ho to 'aage' boliye.`,
+      speech: `${r.dish_hi}। ${timeHi} ${r.ingredients_say_hi} सामान तैयार हो जाए तो 'आगे' बोलिए, मैं पहला स्टेप बताऊँगा।` });
+}
+function stepSpeech(i, leadHi = '') {
+  const s = K.data.steps[i];
+  return `${leadHi} स्टेप ${i + 1}। ${s.say_hi}${i === 0 ? " हो जाए तो 'आगे' बोलिए।" : ''}`.trim();
+}
+function recipeStep(i, lead = ['', '']) {
+  const steps = K.data.steps;
+  if (i >= steps.length) return recipeDone();
+  K.step = Math.max(0, i);
+  renderRecipe();
+  const s = steps[K.step];
+  if (steps[K.step + 1]) Voice.prefetch([stepSpeech(K.step + 1)]);
+  return say(`${lead[0]} ${STEP_WORD} ${K.step + 1}. ${s.say}${K.step === 0 ? " Ho jaaye to 'aage' boliye." : ''}`,
+    { show: `${STEP_WORD} ${K.step + 1}/${steps.length}: ${s.show}`, speech: stepSpeech(K.step, lead[1]) });
+}
+function recipeDone() {
+  K.step = K.data.steps.length;
+  renderRecipe();
+  return say(`Bas, ho gaya! ${cap(K.dish)} taiyaar hai. Garma garam parosiye. Video dekhna ho to 'video dikhao' boliye.`,
+    { show: `${cap(K.dish)} taiyaar hai! 🎉`, speech: `बस, हो गया! ${K.data.dish_hi} तैयार है। गरमा गरम परोसिए। वीडियो देखना हो तो 'वीडियो दिखाओ' बोलिए।` });
+}
+function endRecipe(line = 'Theek hai. Kuch aur chahiye to mic dabaiye.') {
+  S.stage = 'ask'; S.task = 'shop'; renderSuggest();
+  return say(line, { listen: false });
+}
+// something that is not about this recipe ("Raju ko call karo", "aloo paratha kaise banate hain")
+const otherRequest = (u, alts) => Calls.isCall(alts) || u.type === 'call' || !!u.wants?.length || Md.musicIn(alts) !== null
+  || Md.recipeIn(alts) !== null || (canMaps() && Maps.isRoute(alts));
+async function recipeHear(u, alts) {
+  const cmd = Md.stepCommand(alts);
+  const pick = Md.videoPick(alts);
+  if (K.videosShown && K.videos?.length && pick !== null && cmd !== 'next') return playVideo(K.videos[Math.max(0, pick)], false);
+  if (cmd === 'video') return recipeVideos();
+  if (cmd === 'stuff') return say(`${K.data.ingredients_say} Saaman ki list screen par hai.`, { speech: `${K.data.ingredients_say_hi} सामान की लिस्ट स्क्रीन पर है।`, show: 'Saaman ki list neeche hai.' });
+  if (cmd === 'again' || u.type === 'repeat') {
+    if (K.step < 0) return say(`${K.data.ingredients_say} Taiyaar ho to 'aage' boliye.`, { speech: `${K.data.ingredients_say_hi} तैयार हो तो 'आगे' बोलिए।` });
+    if (K.step >= K.data.steps.length) return recipeDone();
+    return recipeStep(K.step, ['Ji, phir se.', 'जी, फिर से।']);
+  }
+  if (cmd === 'prev') return K.step <= 0 ? recipeStep(0, ['Ye pehla hi step hai.', 'ये पहला ही स्टेप है।']) : recipeStep(K.step - 1, ['Theek hai, pichla step.', 'ठीक है, पिछला स्टेप।']);
+  if (cmd === 'stop' || u.type === 'quit') return endRecipe();
+  if (cmd === 'next' || u.type === 'yes' || u.type === 'did') {
+    if (K.step >= K.data.steps.length) return endRecipe('Swaad lijiye! Kuch aur chahiye to mic dabaiye.');
+    return recipeStep(K.step + 1);
+  }
+  if (u.type === 'no') return say("Koi baat nahi, aaram se. Jab tayyar hon, 'aage' boliye.");
+  if (otherRequest(u, alts)) { S.stage = 'ask'; return handle(alts); }
+  // a question about the recipe ("namak kitna daalna hai?"): Claude answers, with the current step as context
+  if (AI.ready) {
+    const r = await think(alts);
+    if (r === 'stale') return;
+    if (r?.say) return say(r.say, { speech: r.say_hi || null });
+  }
+  return say("Maaf kijiye, theek se samajh nahi paaya. Agla step sunne ke liye 'aage' boliye, ya 'phir se'.");
+}
+async function recipeVideos() {
+  K.videosShown = true; renderRecipe();
+  if (!K.videos) {
+    say('Video dhoondh raha hoon, bas ek pal.', { listen: false });
+    await K.videosP;
+    if (S.stage !== 'recipe') return;
+    renderRecipe();
+  }
+  if (!K.videos?.length) return openSearch(K.vq, `${K.dish} ki vidhi`, true);
+  $('#panel').querySelector('.vids')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  return say(`${K.videos.length} video mile. Pehla chalaoon? Ya jis par mann ho, us par dabaiye.`, { show: `${K.videos.length} video mile. Pehla chalaoon?` });
+}
+
+/* =================== 9. bhajans and songs on YouTube =================== */
+// "Bhajan sunao" -> "kaunse bhagwaan ka?" -> real videos (Claude searches YouTube; every link is checked) -> the person
+// picks one (or says "haan") -> YouTube plays it. Without Claude: YouTube opens on the search.
+const V = { list: [], label: '', query: '', kind: '' };
+function musicFlow(m) {
+  interrupt();
+  S.task = 'music'; S.fails = 0; V.kind = m.kind;
+  if (!m.query) {
+    S.stage = 'musicWho';
+    if (m.kind === 'bhajan') {
+      renderDeities();
+      return say('Zaroor! Kaunse bhagwaan ka bhajan sunna chahenge? Jaise Hanuman ji, Krishna ji, Shiv ji ya Durga Maa.', { show: 'Kaunse bhagwaan ka bhajan sunenge?' });
+    }
+    renderSongAsk();
+    return say('Zaroor! Kaunsa gaana sunna hai? Gaane ka ya gaayak ka naam boliye, jaise Lata Mangeshkar ya Kishore Kumar.', { show: 'Kaunsa gaana? Naam boliye.' });
+  }
+  return findVideos(m.query, m.kind, m.deity ? `${m.deity.name} ke bhajan` : m.query, m.deity);
+}
+function musicWhoHear(u, alts) {
+  if (u.type === 'no' || u.type === 'quit') return endChat();
+  const m = Md.musicIn(alts) || Md.musicAnswer(alts);
+  if (!m?.query) return say(V.kind === 'bhajan' ? 'Bhagwaan ka naam boliye, jaise Hanuman ji ya Krishna ji. Ya kisi par dabaiye.' : 'Gaane ya gaayak ka naam boliye.');
+  if (V.kind === 'bhajan' && m.kind === 'song') { m.kind = 'bhajan'; m.query = `${m.query} bhajan`; }
+  return musicFlow(m);
+}
+const YT_KEY = 'bb.yt';
+function ytCache(query, list) {
+  let all = {};
+  try { all = JSON.parse(localStorage.getItem(YT_KEY) || '{}'); } catch { /* none */ }
+  const k = query.toLowerCase();
+  if (!list) { const hit = all[k]; return hit && Date.now() - hit.t < 3 * 864e5 ? hit.list : null; }
+  all[k] = { t: Date.now(), list };
+  try { localStorage.setItem(YT_KEY, JSON.stringify(all)); } catch { /* full */ }
+  return list;
+}
+async function findVideos(query, kind, label, deity = null) {
+  if (!netOk()) return netOff(() => findVideos(query, kind, label, deity));
+  Object.assign(V, { query, kind, label, deity, list: [] });
+  const cached = ytCache(query);
+  if (cached) return showVideos(cached);
+  if (!AI.ready) return openSearch(query, label);
+  S.stage = 'searching'; renderVideosLoading();
+  const p = ai('videos', { query, kind }, 40000);
+  await say(`Achha, ${label}. Ek pal, achhe wale dhoondhta hoon.`, { listen: false, show: `${cap(label)} dhoondh raha hoon…` });
+  const r = await p;
+  if (S.stage !== 'searching' || S.task !== 'music') return;
+  if (!r?.videos?.length) return openSearch(query, label);
+  return showVideos(ytCache(query, r.videos));
+}
+function showVideos(list) {
+  V.list = list; S.stage = 'videos';
+  renderVideos();
+  const what = V.kind === 'bhajan' ? 'bhajan' : 'video';
+  return say(`${list.length} ${what} mile. Pehla chalaoon? Ya jo pasand ho, us par dabaiye.`, { show: `${list.length} ${what} mile. Pehla chalaoon?` });
+}
+function videosHear(u, alts) {
+  const pick = Md.videoPick(alts);
+  if (pick !== null) return playVideo(V.list[Math.max(0, pick)] || V.list[0], true);
+  if (u.type === 'yes' || u.type === 'did' || u.type === 'doIt') return playVideo(V.list[0], true);
+  if (u.type === 'no' || u.type === 'quit') return endChat();
+  const m = Md.musicIn(alts) || (Md.deityIn(alts) ? Md.musicAnswer(alts) : null);
+  if (m?.query) return musicFlow(m);
+  if (otherRequest(u, alts)) { S.stage = 'ask'; return handle(alts); }
+  return say('Pehla chalaoon? Haan boliye, ya kisi aur par dabaiye.');
+}
+function openYt(url) {
+  if (Shop?.youtube) return Shop.youtube(url);
+  return !!window.open(url, '_blank', 'noopener');
+}
+// `done`: the conversation is over (music); a recipe stays open, to carry on with the steps after the video
+async function playVideo(v, done) {
+  if (!v) return;
+  if (done) { S.stage = 'done'; renderVideos(v); histAdd({ kind: 'music', title: cap(V.label), sub: 'YouTube', say: `${V.label} sunaao` }); }
+  await say('YouTube khol raha hoon. Wapas aana ho to mujhe dabaiye.', { listen: false });
+  openYt(Md.ytWatch(v.id));
+}
+async function openSearch(query, label, keepStage = false) {
+  if (!keepStage) { S.stage = 'done'; renderSuggest(); }
+  await say(`YouTube par ${label} khol raha hoon. Jo pasand aaye, us par dabaiye.`, { listen: false });
+  openYt(Md.ytSearch(query));
+}
+
+/* =================== 10. no internet: say so, and switch it on when asked =================== */
+// "Aapka internet dheema ya band hai..." Before anything that needs the internet. If the person says "haan / tu kar de",
+// Android's internet panel opens and the guide service switches on Wi-Fi (or mobile data) for them; then we carry on
+// with what they asked for.
+const NET = { pending: null, timer: null };
+function netNow() {
+  if (IS_NATIVE && Shop?.net) { try { return JSON.parse(Shop.net()); } catch { /* old app */ } }
+  return { online: navigator.onLine, validated: navigator.onLine };
+}
+const netOk = () => { const n = netNow(); return !!n.online && n.validated !== false; };
+function netOff(retry) {
+  NET.pending = retry || null;
+  S.stage = 'netOff'; renderNetOff();
+  watchNet(true);
+  return say('Aapka internet dheema ya band lag raha hai. Kripya internet chalu kar lijiye, ya aap kahein to main chalu kar doon?',
+    { show: 'Internet dheema ya band hai. Kya main chalu kar doon?' });
+}
+function netOffHear(u, alts) {
+  if (u.type === 'yes' || u.type === 'doIt' || u.type === 'did' || Md.asksToDoIt(alts)) return turnNetOn();
+  if (u.type === 'no' || u.type === 'quit') return netGiveUp('Theek hai. Internet chalu ho jaaye to mujhe phir se boliye.');
+  return say('Internet chalu kar doon? Haan ya nahi boliye.');
+}
+function netGiveUp(line) {
+  clearInterval(NET.timer); NET.pending = null;
+  S.stage = 'ask'; renderSuggest();
+  return say(line, { listen: false });
+}
+async function turnNetOn() {
+  S.stage = 'netWait'; renderNetOff(true);
+  if (!IS_NATIVE || !Shop?.netOn) {
+    await say('Phone ki settings mein Wi-Fi ya Mobile data chalu kijiye. Internet aate hi main aage badhunga.', { listen: false });
+    return watchNet(false);
+  }
+  const how = Shop.netOn();
+  if (how === 'none') {
+    return netGiveUp('Wi-Fi aur mobile data dono chalu hain, phir bhi internet nahi aa raha. Shayad signal kamzor hai. Thodi der baad phir koshish kijiye.');
+  }
+  const line = how === 'wifi' ? 'Theek hai, main Wi-Fi chalu kar raha hoon.' : how === 'data' ? 'Theek hai, main mobile data chalu kar raha hoon.'
+    : `Internet ki settings khol raha hoon. ${how === 'panel:wifi' ? 'Wi-Fi' : 'Mobile data'} ke saamne wala button dabaiye.`;
+  say(line, { listen: false });
+  watchNet(false);
+}
+// polls until the internet works, then carries on with what they asked for
+function watchNet(passive) {
+  clearInterval(NET.timer);
+  const t0 = Date.now();
+  NET.timer = setInterval(() => {
+    if (!['netOff', 'netWait'].includes(S.stage)) return clearInterval(NET.timer);
+    if (netOk()) { clearInterval(NET.timer); return netBack(); }
+    if (!passive && Date.now() - t0 > 25000) {
+      clearInterval(NET.timer);
+      try { Shop?.back(); } catch { /* app gone */ }
+      netGiveUp('Abhi bhi internet nahi aa raha. Shayad signal kamzor hai. Thodi der baad phir koshish kijiye.');
+    }
+  }, 1000);
+}
+async function netBack() {
+  const go = NET.pending; NET.pending = null;
+  try { Shop?.back(); } catch { /* app gone */ }
+  S.stage = 'ask';
+  await say('Internet chalu ho gaya!', { listen: !go });
+  if (go && S.stage === 'ask') go();
+}
+
+/* =================== 11. emergency: a message to family, or 112 =================== */
+// "Madad chahiye / tabiyat kharab hai" or the red tile. WhatsApp opens with the message written to the helper from the
+// welcome; the person presses Send (haldi ring on it). We never send it for them. 112 opens in the dialer, same way.
+const E = { on: false, ringed: false, timer: null };
+const sosText = () => `🚨 Madad chahiye! ${S.name ? `Main ${S.name.replace(/ (ji|जी)$/i, '')} hoon. ` : ''}Mujhe turant madad chahiye. Please jaldi call karo ya ghar aao. (Bas Bolo se bheja)`;
+function guideOn() {
+  try { return !!JSON.parse(Shop?.status?.() || '{}').guide; } catch { return false; }
+}
+function emergencyFlow(sure) {
+  interrupt();
+  S.task = 'sos'; S.queue = [];
+  const h = RS.profile().helper;
+  renderSos();
+  if (!h?.number) {
+    S.stage = 'sosConfirm';
+    return say('Ghabraiye mat, main yahin hoon. Ghar ke kisi ka number mere paas nahi hai. Kya main 112 par call lagaoon?',
+      { show: 'Ghabraiye mat. Kya 112 par call lagaoon?' });
+  }
+  const who = h.name || h.relation || 'ghar wale';
+  if (sure) return sosSend();
+  S.stage = 'sosConfirm';
+  return say(`Ghabraiye mat, main yahin hoon. Kya main ${who} ko WhatsApp par emergency message likh doon? Ya 112 par call lagaoon?`,
+    { show: `${who} ko emergency message bhejoon?` });
+}
+function sosHear(u, alts) {
+  const h = RS.profile().helper;
+  const all = alts.join(' ');
+  if (/112|ek ek do|एक एक दो|police|पुलिस|ambulance|एम्बुलेंस/i.test(all)) return sos112();
+  if (u.type === 'yes' || u.type === 'doIt' || Md.asksToDoIt(alts) || /message|bhejo|भेजो|मैसेज/i.test(all)) return h?.number ? sosSend() : sos112();
+  if (u.type === 'no' || u.type === 'quit') return endChat();
+  return say(h?.number ? 'Message bhejoon? Haan boliye. Ya 112 boliye.' : '112 par call lagaoon? Haan ya nahi boliye.');
+}
+async function sosSend() {
+  const h = RS.profile().helper;
+  const who = h.name || h.relation || 'unhe';
+  S.stage = 'calling'; renderSos(true);
+  const ringOk = IS_NATIVE && guideOn();
+  await say(`Theek hai. ${who} ko message likh raha hoon. WhatsApp mein neeche hare Send button ko aap dabaiye.`, { listen: false, show: `${who} ko message likh raha hoon…` });
+  const ok = Shop?.whatsapp ? Shop.whatsapp(h.number, sosText()) : !!window.open(RS.waLink(h.number, sosText()) || '', '_blank');
+  if (!ok) { S.stage = 'sosConfirm'; return say('WhatsApp nahi khul paaya. Kya main 112 par call lagaoon?'); }
+  Object.assign(E, { on: ringOk, ringed: false });
+  clearTimeout(E.timer); E.timer = setTimeout(() => { if (E.on) { E.on = false; ring(''); } }, 90000);
+}
+function onSosScreen(scr) {
+  if (E.ringed || !scr.buttons?.some(b => b.key === 'send')) return;
+  E.ringed = true;
+  ring('send');
+  say('Neeche hare Send button par peela gola hai. Use dabaiye, message chala jaayega.', { listen: false });
+}
+async function sosSent() {
+  E.on = false; clearTimeout(E.timer); ring('');
+  const h = RS.profile().helper;
+  S.stage = 'sosAfter'; renderSos(true, true);
+  return say(`Message chala gaya. Kya ${h?.name || 'unhe'} ko phone bhi lagaoon?`, { show: 'Message chala gaya. Phone bhi lagaoon?' });
+}
+function sosAfterHear(u, alts) {
+  const h = RS.profile().helper;
+  if (/112/.test(alts.join(' '))) return sos112();
+  if (u.type === 'yes' || u.type === 'doIt' || Md.asksToDoIt(alts)) {
+    Object.assign(C, { person: { name: h.name || h.relation, number: h.number }, kind: 'voice', matches: [] });
+    return startRealCall();
+  }
+  return endChat();
+}
+async function sos112() {
+  S.stage = 'calling';
+  Object.assign(C, { person: { name: '112 (Emergency)', number: '112', sos: true }, kind: 'voice', matches: [] });
+  renderCallCard(true);
+  await say('Theek hai, 112 laga raha hoon. Phone ke app mein hara call button aap dabaiye.', { listen: false });
+  const ok = Shop?.dial ? Shop.dial('112') : !!window.open('tel:112', '_self');
+  if (!ok) return say('Maaf kijiye, phone ka app nahi khul paaya. 1 1 2 par khud call kijiye.', { listen: false });
+  C.on = !!Shop?.dial; C.ringed = false;
+  if (C.on) armCallTimeout();
+}
+
+/* =================== 12. food from a restaurant: Swiggy / Zomato =================== */
+// "Biryani mangwa do", "Zomato se pizza order karo". We open the app on the dish (Swiggy's link carries the words;
+// on Zomato we type them), then ring one button at a time: a restaurant, the dish's ADD, the customise sheet's
+// "Add item", "Replace" if the cart holds another restaurant's food, View Cart, the address. We stop before the
+// button that places the order or asks for money: that one is theirs (rule 3).
+const F = { on: false, app: null, dish: '', say: '', phase: null, restos: [], restPick: 0, restName: '', pickDish: null, seen: [],
+  tapped: false, cartAtTap: '', lastCart: '', typed: false, said: {}, timer: null, idle: null, nudges: 0 };
+const FOOD_APPS = { swiggy: 'Swiggy', zomato: 'Zomato' };
+function foodApps() {
+  try { const st = JSON.parse(Shop.status()); return ['swiggy', 'zomato'].filter(a => st.food?.[a]); } catch { return []; }
+}
+const minsSay = (t) => String(t || '').replace(/(\d+)\s*[-–]\s*(\d+)\s*mins?/i, '$1 se $2 minute mein').replace(/^(\d+)\s*mins?$/i, '$1 minute mein');
+const FOOD_HINT = {
+  what: 'Dish ka naam boliye, jaise biryani', opening: 'App khul raha hai…', search: 'Peele gole wale naam par dabaiye',
+  restos: 'Restaurant chuniye · pehla ya doosra', menu: "Peele gole wale 'ADD' par dabaiye", custom: "Neeche 'Add item' dabaiye",
+  replace: "Purana cart hatana ho to 'Replace' dabaiye", added: "Ab 'View Cart' dabaiye", checkout: 'Peele gole wala button dabaiye',
+  done: 'Payment aap khud chuniye. PIN kabhi nahi.',
+};
+function renderFood() {
+  const rows = F.phase === 'restos' ? F.restos.map((r, i) => `<div class="shoprow${i === F.restPick ? ' best' : ''}"><span class="mono" style="background:#F2B7051f;color:#7A5B00">${i + 1}</span>
+    <span class="nm">${esc(r.name)}<small>${esc([r.rating && `${r.rating} ★`, r.time].filter(Boolean).join(' · '))}</small></span></div>`).join('')
+    : F.pickDish ? `<div class="shoprow best"><span class="mono" style="background:#F2B7051f;color:#7A5B00">🍽</span><span class="nm">${esc(F.pickDish.name)}<small>${esc(F.restName || FOOD_APPS[F.app] || '')}</small></span>${F.pickDish.price ? `<span class="amt">₹${F.pickDish.price}</span>` : ''}</div>` : '';
+  panel(`<div class="shop-head"><span class="want-ic">🍲</span><span><small>${esc(FOOD_APPS[F.app] || 'Khana')}</small><b>${esc(cap(F.say || 'Khana mangwana'))}</b></span></div>
+    ${rows}<p class="hint">${esc(FOOD_HINT[F.phase] || '')}</p>`);
+}
+async function foodFlow(f) {
+  interrupt();
+  S.queue = []; S.task = 'food'; S.fails = 0;
+  if (!IS_NATIVE || !Shop?.food) {
+    S.stage = 'done';
+    return say('Restaurant se khana mangwana Bas Bolo ki phone wali app mein hota hai. Wahan main Swiggy ya Zomato kholkar har button dikhata hoon.', { listen: false });
+  }
+  const apps = foodApps();
+  if (!apps.length) { S.stage = 'done'; return say('Is phone mein Swiggy ya Zomato nahi hai. Ghar mein kisi se ek daalwa lijiye, phir main madad karunga.', { listen: false }); }
+  if (!netOk()) return netOff(() => foodFlow(f));
+  Object.assign(F, { app: f.app && apps.includes(f.app) ? f.app : apps[0], dish: f.dish || '', say: f.say || f.dish || '', phase: null, restos: [], pickDish: null, restName: '' });
+  if (!F.dish) {
+    S.stage = 'foodWhat'; F.phase = 'what'; renderFood();
+    return say('Kya khana mangwana hai? Jaise biryani, pizza, dosa ya thali.', { show: 'Kya mangwana hai?' });
+  }
+  return foodOpen();
+}
+function foodWhatHear(u, alts) {
+  if (u.type === 'no' || u.type === 'quit') return endChat();
+  const f = Md.foodIn(alts);
+  if (f?.app && foodApps().includes(f.app)) F.app = f.app;
+  const d = f?.dish ? f : Md.dishAnswer(alts);
+  if (!d?.dish) return say('Kya mangwana hai? Dish ka naam boliye, jaise biryani ya pizza.');
+  F.dish = d.dish; F.say = d.say || d.dish;
+  return foodOpen();
+}
+async function foodOpen() {
+  const name = FOOD_APPS[F.app];
+  const guide = await ensureGuide(name);
+  Object.assign(F, { on: guide, phase: 'opening', restos: [], restPick: 0, restName: '', pickDish: null, seen: [], tapped: false, cartAtTap: '', lastCart: '', typed: false, said: {}, nudges: 0 });
+  S.stage = guide ? 'food' : 'done';
+  renderFood();
+  const other = foodApps().find(a => a !== F.app);
+  await say(`Ji zaroor. ${name} mein ${F.say} dhoondhta hoon.${guide && other ? ` ${FOOD_APPS[other]} se chahiye to '${FOOD_APPS[other]}' boliye.` : ''}`,
+    { listen: false, show: `${name} mein ${F.say} dhoondh raha hoon…` });
+  if (!Shop.food(F.app, F.dish)) { foodEnd(); S.stage = 'done'; return say(`Maaf kijiye, ${name} nahi khul paaya.`, { listen: false }); }
+  if (!guide) { S.stage = 'done'; return; }
+  clearTimeout(F.timer);
+  F.timer = setTimeout(() => { if (F.on && ['opening', 'search'].includes(F.phase)) say(`${name} mein ${F.say} ke restaurant abhi nahi dikhe. Shayad internet dheema hai. Thoda ruk kar 'dikhao' boliye.`); }, 20000);
+  pollRefresh(() => F.on && ['opening', 'search'].includes(F.phase));
+}
+function foodEnd() {
+  F.on = false; clearTimeout(F.timer); clearTimeout(F.idle);
+  ring('');
+}
+function onFoodScreen(scr) {
+  if (scr.screen === 'secure') {
+    ring('');
+    if (!F.said.secure) { F.said.secure = true; say('Is screen par main kuch nahi dekhta. PIN, OTP ya password sirf aap khud daaliye, kisi ko mat bataiye, mujhe bhi nahi.', { listen: false }); }
+    return;
+  }
+  if (['menu', 'restos', 'search'].includes(scr.screen)) F.lastCart = scr.cart?.label || '';
+  if (scr.screen === 'payment') return foodFinish('payment');
+  if (scr.screen === 'login' && !F.said.login) {
+    F.said.login = true; ring('');
+    return say(`${FOOD_APPS[F.app]} pehle aapka phone number maang raha hai. Number aur OTP aap khud daaliye, ya ghar mein kisi se madad lijiye. OTP main kabhi nahi padhta.`, { listen: false });
+  }
+  if (scr.screen === 'replace') return foodReplace();
+  if (scr.screen === 'custom') return foodCustom();
+  if (['cart', 'address'].includes(scr.screen) && ['added', 'checkout'].includes(F.phase)) return foodCheckout(scr);
+  if (['menu', 'custom', 'replace'].includes(F.phase) && F.tapped && scr.cart && (scr.cart.label || '') !== F.cartAtTap) return foodAdded();
+  if (['opening', 'search'].includes(F.phase)) {
+    if (scr.app === 'zomato' && scr.screen === 'search') return foodZomatoSearch(scr);
+    if (scr.screen === 'restos' && scr.restos?.length) return foodRestos(scr);
+  }
+  if (scr.screen === 'menu' && ['opening', 'search', 'restos'].includes(F.phase)) return foodMenu(scr);
+  if (F.phase === 'restos' && scr.screen === 'restos') {
+    const want = F.restos[F.restPick];
+    const cur = want && scr.restos?.find(r => r.name === want.name);
+    if (cur && S.ringKey !== cur.key) { want.key = cur.key; ring(cur.key); } else if (!cur && S.ringKey) ring('');
+  }
+  if (['menu', 'custom', 'replace'].includes(F.phase) && scr.screen === 'menu') {
+    if (F.phase !== 'menu') { F.phase = 'menu'; F.said.custom = F.said.replace = false; } // the sheet closed without adding
+    const cur = F.pickDish && scr.dishes?.find(d => d.name === F.pickDish.name);
+    if (cur && S.ringKey !== `${cur.key}.add`) { F.pickDish.key = cur.key; ring(`${cur.key}.add`); } else if (!cur && S.ringKey) ring('');
+  }
+}
+// Zomato's link opens an empty search: we type the dish, then ring the suggestion "Biryani · See all restaurants"
+function foodZomatoSearch(scr) {
+  F.phase = 'search';
+  const dish = F.dish.toLowerCase();
+  if (!F.typed || (!String(scr.query || '').toLowerCase().includes(dish) && Date.now() - F.typed > 4000)) {
+    F.typed = Date.now();
+    try { Shop.typeSearch(F.dish); } catch { /* old app */ }
+    return;
+  }
+  const rows = (scr.buttons || []).filter(b => { const l = String(b.label || '').toLowerCase(); return l.startsWith(dish.split(' ')[0]) && l.length > dish.length + 2; });
+  const b = rows.find(x => /see all|restaurants/i.test(x.label)) || rows[0];
+  if (!b || F.said.sugg === b.key) return;
+  F.said.sugg = b.key;
+  ring(b.key);
+  return say(`Upar '${F.say}' likh diya hai. Neeche '${cap(F.say)}' par peela gola hai, us par dabaiye. Restaurant dikhenge.`, { listen: false });
+}
+function foodRestos(scr) {
+  clearTimeout(F.timer);
+  const pool = scr.restos.filter(r => !r.ad);
+  const list = (pool.length ? pool : scr.restos).slice(0, 4).sort((a, b) => (parseFloat(b.rating) || 0) - (parseFloat(a.rating) || 0)).slice(0, 2);
+  F.restos = list.map(r => ({ ...r })); F.restPick = 0; F.phase = 'restos';
+  renderFood();
+  ring(list[0].key);
+  const line = (r) => [r.name, r.rating && `${r.rating} star`, minsSay(r.time)].filter(Boolean).join(', ');
+  const [a, b] = list;
+  return say(`${FOOD_APPS[F.app]} mein ${F.say} ke liye achhe restaurant: pehla ${line(a)}.${b ? ` Doosra ${line(b)}.` : ''} Pehle par peela gola hai, us par dabaiye.${b ? " Doosra chahiye to 'doosra' boliye." : ''}`,
+    { show: `${a.name}${a.rating ? ` · ${a.rating} ★` : ''}: peele gole par dabaiye` });
+}
+function foodMenu(scr) {
+  const ds = scr.dishes || [];
+  if (!ds.length) return;
+  clearTimeout(F.timer);
+  if (!F.restName) F.restName = F.restos[F.restPick]?.name || '';
+  const words = F.dish.toLowerCase().split(' ');
+  const match = ds.filter(d => words.every(w => d.name.toLowerCase().includes(w)));
+  const pick = (match.length ? match : ds)[0];
+  Object.assign(F, { phase: 'menu', pickDish: { ...pick }, seen: [pick.name], tapped: false });
+  renderFood();
+  ring(`${pick.key}.add`);
+  const price = pick.price ? `, ${pick.price} rupaye` : '';
+  return say(`${F.restName ? `${F.restName} ka menu khul gaya.` : 'Menu khul gaya.'}${match.length ? '' : ` ${cap(F.say)} upar nahi dikh raha.`} ${pick.name}${price}. Iske 'ADD' par peela gola hai. Yahi lena ho to us par dabaiye. Koi aur chahiye to 'doosra' boliye.`,
+    { show: `${pick.name}${pick.price ? ` · ₹${pick.price}` : ''}: 'ADD' dabaiye` });
+}
+function foodNextDish() {
+  const ds = shopNow?.dishes || [];
+  const words = F.dish.toLowerCase().split(' ');
+  const fresh = ds.filter(d => !F.seen.includes(d.name));
+  const next = fresh.find(d => words.some(w => d.name.toLowerCase().includes(w))) || fresh[0];
+  if (!next) return say("Is screen par aur nahi hai. Ungli se upar khiskaiye, jo pasand aaye uske 'ADD' par dabaiye.");
+  F.seen.push(next.name); F.pickDish = { ...next };
+  renderFood();
+  ring(`${next.key}.add`);
+  return say(`${next.name}${next.price ? `, ${next.price} rupaye` : ''}. Iske 'ADD' par peela gola hai.`);
+}
+function foodCustom() {
+  if (F.said.custom) return;
+  F.said.custom = true; F.phase = 'custom';
+  if (!F.tapped) { F.tapped = true; F.cartAtTap = F.lastCart; }
+  renderFood();
+  ring('additem');
+  return say("Yahan size ya kuch extra chun sakte hain. Jo pehle se chuna hai woh theek hai. Neeche 'Add item' wale button par dabaiye.", { listen: false });
+}
+function foodReplace() {
+  if (F.said.replace) return;
+  F.said.replace = true; F.phase = 'replace';
+  if (!F.tapped) { F.tapped = true; F.cartAtTap = F.lastCart; }
+  renderFood();
+  ring('replace');
+  return say("Aapke cart mein pehle se kisi aur restaurant ka khana pada hai. Naya order karne ke liye purana hatana padega. Theek hai to peele gole wale 'Replace' par dabaiye. Nahi to 'nahi' boliye.");
+}
+function foodAdded() {
+  F.phase = 'added'; F.nudges = 0;
+  renderFood();
+  ring('cart');
+  return say(`${nextPraise()} ${F.pickDish?.name || cap(F.say)} cart mein aa gaya. Ab neeche 'View Cart' par dabaiye.`, { show: "Cart mein aa gaya! Ab 'View Cart' dabaiye." });
+}
+// The cart and the address: ring the button that goes on, until the one that places the order or asks for money.
+function foodCheckout(scr) {
+  if (F.phase !== 'checkout') { F.phase = 'checkout'; F.said.addr = ''; F.said.proceed = ''; renderFood(); }
+  if (scr.screen === 'address') {
+    if (F.said.addr) return;
+    F.said.addr = 'shown'; F.said.proceed = '';
+    const rows = (scr.buttons || []).filter(b => /^addr\d/.test(b.key));
+    const name = String(rows[0]?.label || '').split(/[\s,]+/)[0];
+    ring(rows.length ? 'addr0' : '');
+    return say(rows.length ? `Ab pata chuniye. Pehla saved pata '${name}' hai, us par peela gola hai. Sahi na ho to apne pate par dabaiye.`
+      : 'Ab apna ghar ka pata chuniye. Dhyan se dekh kar sahi pate par dabaiye. Naya pata daalna ho to ghar mein kisi se madad lijiye.', { listen: false });
+  }
+  const btn = (scr.buttons || []).find(b => b.key === 'proceed');
+  if (!btn) return;
+  if (/place order|click to pay|proceed to pay|make payment|\bpay\b/i.test(btn.label)) return foodFinish('final', btn.label);
+  if (F.said.proceed === btn.label) return;
+  F.said.proceed = btn.label; F.said.addr = '';
+  ring('proceed');
+  return say(`${nextPraise()} Ye aapka cart hai. Neeche hare button par dabaiye, phir ghar ka pata chunenge.`, { listen: false, show: `Neeche hara button dabaiye: '${btn.label}'` });
+}
+async function foodFinish(where, label = '') {
+  if (F.phase === 'done') return;
+  F.phase = 'done';
+  foodEnd();
+  S.stage = 'done';
+  histAdd({ kind: 'food', title: cap(F.pickDish?.name || F.say), sub: [F.restName, FOOD_APPS[F.app]].filter(Boolean).join(' · '), say: `${F.say} mangwana hai` });
+  renderFood();
+  const m = /₹\s*([\d,]+)/.exec(label);
+  const total = m ? ` Kul ${m[1].replace(/,/g, '')} rupaye.` : '';
+  const lead = where === 'payment' ? 'Yahan payment ka kadam hai.'
+    : `Ab aakhri kadam hai.${total} Neeche wala button dabane se order pakka hoga aur paise lagenge. Pehle pata aur daam dekh lijiye.`;
+  return say(`${lead} Payment aap khud chuniye, Cash on Delivery ya UPI. Main PIN ya OTP kabhi nahi poochunga. Wapas aane ke liye mujhe dabaiye.`,
+    { listen: false, show: 'Payment aap khud chuniye. PIN kabhi nahi.' });
+}
+function foodHear(u, alts) {
+  clearTimeout(F.idle); F.nudges = 0;
+  const f = Md.foodIn(alts);
+  if (f?.app && f.app !== F.app && foodApps().includes(f.app) && ['opening', 'search', 'restos', 'menu'].includes(F.phase)) {
+    F.app = f.app;
+    if (f.dish) { F.dish = f.dish; F.say = f.say; }
+    return foodOpen();
+  }
+  if (u.type === 'quit' || (u.type === 'no' && !['menu', 'restos'].includes(F.phase))) return foodQuit();
+  const said = alts.join(' ');
+  const second = /doosr|dusr|second|agla|aur koi|aur dikhao|दूसर|अगला/i.test(said);
+  if (F.phase === 'restos') {
+    if ((second || u.type === 'no') && F.restos[1] && F.restPick === 0) {
+      F.restPick = 1; renderFood(); ring(F.restos[1].key);
+      return say(`Theek hai, ${F.restos[1].name}. Us par peela gola hai, dabaiye.`);
+    }
+    return say(`${F.restos[F.restPick].name} par dabaiye, peele gole ke andar.`);
+  }
+  if (F.phase === 'menu' && (second || u.type === 'no')) return foodNextDish();
+  if (u.type === 'did') { Shop.refresh(); return say('Achha, dekh raha hoon.'); }
+  return foodRepeat();
+}
+// "kahan hai?", "dikhao", "Mujhe dikhao", silence: the current step again, with the ring
+function foodRepeat(prefix = 'Koi baat nahi.') {
+  try { Shop.refresh(); } catch { /* app gone */ }
+  if (S.ringKey) ring(S.ringKey);
+  const line = {
+    opening: `${FOOD_APPS[F.app]} khul raha hai, bas ek pal.`, search: `Neeche '${cap(F.say)}' par dabaiye.`,
+    restos: `${F.restos[F.restPick]?.name || 'Restaurant'} par dabaiye, peela gola wahin hai.`,
+    menu: `${F.pickDish?.name || cap(F.say)} ke 'ADD' par dabaiye, peela gola wahin hai.`,
+    custom: "Neeche 'Add item' wale button par dabaiye.", replace: "Purana cart hatana ho to 'Replace' par dabaiye, nahi to 'nahi' boliye.",
+    added: "Neeche 'View Cart' par dabaiye.", checkout: 'Peela gola dekhiye, uske andar wale button par dabaiye.',
+  }[F.phase] || 'Bataiye, main kya karoon?';
+  return say(`${prefix} ${line}`);
+}
+function foodIdle() {
+  clearTimeout(F.idle);
+  if (!F.on || !['restos', 'menu', 'custom', 'added', 'checkout'].includes(F.phase)) return;
+  F.idle = setTimeout(() => { if (F.on && F.nudges < 2) { F.nudges++; foodRepeat('Main yahin hoon.'); } }, 9000);
+}
+function foodQuit() {
+  foodEnd();
+  return leaveTo('Theek hai, rehne dete hain.', null);
+}
+function foodTap(t) {
+  const k = t.key || '';
+  if (/^r\d+$/.test(k)) { const r = shopNow?.restos?.find(x => x.key === k); if (r) { F.restName = r.name; interrupt(); } return; }
+  if (/^d\d+\.add$/.test(k)) {
+    const d = shopNow?.dishes?.find(x => `${x.key}.add` === k);
+    if (d) F.pickDish = { ...d };
+    if (!F.tapped) { F.tapped = true; F.cartAtTap = F.lastCart; }
+    interrupt();
+  }
+}
+
+/* =================== what they did before: the history tile on the home screen =================== */
+const HIST_KEY = 'bb.history';
+function histList() {
+  try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]').filter(h => h && h.title && h.say); } catch { return []; }
+}
+function histAdd(e) {
+  const list = [{ ...e, t: Date.now() }, ...histList().filter(h => h.say.toLowerCase() !== e.say.toLowerCase())].slice(0, 8);
+  try { localStorage.setItem(HIST_KEY, JSON.stringify(list)); } catch { /* full */ }
+}
+function ago(t) {
+  const d = new Date(t), now = new Date();
+  const days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+  if (days <= 0) return Date.now() - t < 3600e3 ? 'abhi' : 'aaj';
+  if (days === 1) return 'kal';
+  return days < 7 ? `${days} din pehle` : `${d.getDate()}/${d.getMonth() + 1}`;
 }
 
 /* =================== spotlight + floating widget geometry =================== */
@@ -1285,38 +2124,93 @@ const meta = (o) => (o.spec ? o.spec : o.pages ? `${o.pages} page · ${o.gsm} GS
 const mrp = (o) => Math.round(o.price * 1.2 / 5) * 5;
 
 /* =================== assistant panels =================== */
-function panel(html) { $('#panel').innerHTML = html; $('#panel').scrollTop = 0; }
-// Three ready flows on the home screen. They work without Claude, so the prototype always runs.
-const FLOWS = [
-  { icon: '🍅', title: 'Sabzi mangwaiye', say: 'Ek kilo tamatar chahiye', tint: '#FDE9E5' },
-  { icon: '📹', title: 'Pote ko video call', say: 'Raju ko video call karni hai', tint: '#E8EEFB' },
-  { icon: '📒', title: 'Copy khareediye', say: 'Notebook mangwaani thi', tint: '#FFF3D4' },
-];
-const flowCards = () => `<div class="flows">${FLOWS.map((f, i) => `
-  <button class="flow" data-flow="${i}"><span class="f-ic" style="background:${f.tint}">${f.icon}</span>
-    <span class="f-tx"><b>${f.title}</b><small>“${f.say}”</small></span><svg class="ic"><use href="#i-arrow"/></svg></button>`).join('')}</div>`;
-function realFlowCards() {
+function panel(html) { $('#panel').innerHTML = html; $('#panel').scrollTop = 0; body.classList.remove('home'); }
+// The home screen: three fixed tiles (sabzi, a video call to the helper, emergency) and a fourth that shows what they
+// did last time (tap = do it again). With no history yet: bhajans in the morning and evening, a recipe otherwise.
+let FLOWS = [];
+const HIST_IC = { sabzi: '🍅', shop: '🛍️', call: '📹', maps: '📍', recipe: '🍲', music: '🎵', food: '🍽️' };
+function homeFlows() {
   const h = RS.profile().helper;
-  if (!canRealCall() || !h?.number) return;
-  const who = h.relation && h.relation !== 'Aur koi' ? h.relation : (h.name || 'Beta');
-  FLOWS[1] = { icon: '📹', title: `${who} ko video call`, say: `${who} ko video call karni hai`, tint: '#E8EEFB' };
+  const who = canRealCall() && h?.number ? (h.name || h.relation || 'Beta') : 'Raju';
+  const hr = new Date().getHours();
+  const extra = (hr >= 5 && hr < 11) || (hr >= 17 && hr < 21)
+    ? { img: 'bhajan', title: 'Bhajan suniye', say: 'Bhajan sunaao' }
+    : { img: 'recipe', title: 'Khana banana seekhiye', say: 'Paneer ki sabzi kaise banate hain' };
+  const hist = histList();
+  return [
+    { img: 'sabzi', title: 'Sabzi mangwaiye', say: 'Ek kilo tamatar chahiye' },
+    { img: 'call', title: `${who} ko video call`, say: `${who} ko video call karni hai` },
+    { kind: 'sos', title: 'Emergency message', say: 'Madad chahiye' },
+    hist.length ? { kind: 'hist', items: hist } : extra,
+  ];
+}
+function flowCards(compact = false) {
+  FLOWS = homeFlows();
+  return `<div class="tiles${compact ? ' compact' : ''}">${FLOWS.map((f, i) => {
+    if (f.kind === 'sos') {
+      return `<button class="tile sos" data-flow="${i}"><span class="sos-ic"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 20h19Z"/><path d="M12 10v4.5M12 17.3v.2"/></svg></span>
+        <span class="t-tx"><b>${f.title}</b><small>Ghar walon ko turant khabar</small></span></button>`;
+    }
+    if (f.kind === 'hist') {
+      const items = f.items.slice(0, compact ? 1 : 2);
+      return `<div class="tile hist"><p class="h-lab"><svg class="ic"><use href="#i-clock"/></svg>Pichhli baar</p>${items.map((h, j) => `
+        <button class="h-row" data-hist="${j}"><i>${HIST_IC[h.kind] || '⭐'}</i><span><b>${esc(h.title)}</b><small>${esc([h.sub, ago(h.t)].filter(Boolean).join(' · '))}</small></span></button>`).join('')}</div>`;
+    }
+    return `<button class="tile" data-flow="${i}" style="background-image:url(img/${f.img}.webp)">
+      <span class="t-tx"><b>${esc(f.title)}</b><small>“${esc(f.say)}”</small></span></button>`;
+  }).join('')}</div>`;
 }
 function renderWelcome() {
-  realFlowCards();
-  panel(`<div class="welcome"><h1>Namaste 🙏</h1><p>Mic dabaiye aur boliye. Ya inmein se ek chuniye:</p>${flowCards()}</div>`);
+  const hello = S.name ? `Namaste, ${esc(S.name)} 🙏` : 'Namaste 🙏';
+  panel(`<div class="welcome"><h1>${hello}</h1><p>Mic dabaiye aur boliye. Ya inmein se kuch chuniye:</p>${flowCards()}</div>`);
+  body.classList.add('home');
 }
+// Home: drop whatever was going on (nothing is ever bought or sent by this) and show the start screen again
+function goHome() {
+  interrupt();
+  if (R.on) realEnd();
+  if (F.on) foodEnd();
+  C.on = M.on = E.on = false; clearTimeout(C.timer); clearTimeout(M.timer); clearTimeout(E.timer);
+  clearInterval(NET.timer); NET.pending = null;
+  ring('');
+  if (S.mode === 'app') { S.mode = 'assistant'; body.dataset.mode = 'assistant'; $('#float').hidden = true; hideSpot(); $('#showMe').hidden = true; }
+  Object.assign(S, { queue: [], task: 'shop', step: null, fails: 0, silences: 0, cat: null, item: null, options: [], chosen: null });
+  K.data = null;
+  S.stage = 'idle'; body.classList.add('idle');
+  showHeard(''); caption('');
+  renderWelcome(); setStatus(idleStatus());
+  return true;
+}
+const atHome = () => body.classList.contains('home') && ['idle', 'ask', 'done'].includes(S.stage) && S.mode !== 'app';
+window.__bbBack = () => (atHome() ? false : goHome()); // Android's back button: home first, then minimize
 function renderSuggest() {
-  panel(`<p class="opt-label">Jaise boliye, ya dabaiye</p>${flowCards()}`);
+  panel(`<p class="opt-label">Jaise boliye, ya dabaiye</p>${flowCards(true)}`);
+}
+function renderSos(going = false, sent = false) {
+  const h = RS.profile().helper;
+  const who = h?.number ? (h.name || h.relation) : '';
+  panel(`<div class="sos-card"><span class="sos-ic big"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 20h19Z"/><path d="M12 10v4.5M12 17.3v.2"/></svg></span>
+    <h3>${sent ? 'Message chala gaya' : 'Emergency'}</h3>
+    ${who ? `<p class="sos-msg"><b>${esc(who)}</b> · …${esc(Calls.lastDigits(h.number))}<br>“${esc(sosText())}”</p>` : '<p class="sos-msg">Ghar ke kisi ka number save nahi hai.</p>'}
+    <div class="net-btns">
+      ${who && !going ? '<button class="go" data-sos="send">WhatsApp par bhejiye</button>' : ''}
+      ${sent ? `<button class="go" data-sos="call">${esc(who)} ko phone lagaiye</button>` : ''}
+      <button class="red" data-sos="112"><svg class="ic"><use href="#i-call"/></svg>112 par call</button>
+      ${going && !sent ? `<p class="hint">WhatsApp mein Send aap khud dabayenge</p>` : ''}
+    </div></div>`);
 }
 // a tap on a card is the same as saying its sentence
-function startFlow(i) {
+function startFlow(i, sayIt = null) {
   const f = FLOWS[i];
+  const text = sayIt || f?.say;
+  if (!text) return;
   Voice.unlock(); interrupt();
   if (S.stage === 'idle') body.classList.remove('idle');
-  if (['searching', 'opening', 'guide', 'real', 'calling'].includes(S.stage)) return;
+  if (['searching', 'opening', 'guide', 'real', 'calling', 'food'].includes(S.stage) && f?.kind !== 'sos') return;
   S.stage = 'ask';
-  showHeard(f.say);
-  handle([f.say]);
+  if (f?.kind === 'sos' && !sayIt) { showHeard('Emergency'); return emergencyFlow(true); }
+  showHeard(text);
+  handle([text]);
 }
 function renderPeople() {
   panel(`<div class="want"><span class="want-ic">📹</span><b>Video call</b><small>Kisse baat karni hai?</small><div class="chips">${B.PEOPLE.map(p => `<button data-person="${p.id}">${AVATAR[p.id]} ${p.name} <small>(${p.relation})</small></button>`).join('')}</div></div>`);
@@ -1396,6 +2290,76 @@ function renderDone() {
     <h3>Order ke aakhri kadam tak!</h3><p>${o ? `${esc(o.title)} · ₹${o.price}` : ''}</p>
     <div class="stats"><span>${S.selfTaps} kadam khud</span><span>Mujhe dikhao: ${S.helped}</span><span>PIN: kabhi nahi</span></div></div>`);
 }
+/* recipes */
+function renderRecipeLoading() {
+  panel(`<div class="searching"><p class="s-title"><i></i>${K.dish ? `${esc(cap(K.dish))} ki vidhi` : 'Vidhi'} taiyaar ho rahi hai…</p>
+    <div class="skel"><b></b><div><em></em><em></em><em></em><em></em></div></div>
+    <div class="skel"><b></b><div><em></em><em></em><em></em><em></em></div></div></div>`);
+}
+const vidCard = (v, i) => `<button class="vid" data-video="${i}">
+  <span class="v-th" style="background-image:url('https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg')"><i class="v-play"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg></i><em>${i + 1}</em></span>
+  <span class="v-tx"><b>${esc(v.title)}</b><small>${esc(v.channel || 'YouTube')}</small></span></button>`;
+function vidList(list) {
+  return `<div class="vids">${list.map(vidCard).join('')}</div>`;
+}
+function renderRecipe() {
+  const r = K.data;
+  if (!r) return renderRecipeLoading();
+  const done = K.step >= r.steps.length;
+  const info = [r.minutes ? `${r.minutes} minute` : '', r.serves ? `${r.serves} logon ke liye` : ''].filter(Boolean).join(' · ');
+  const steps = r.steps.map((s, i) => `<li class="${i < K.step ? 'done' : i === K.step ? 'now' : ''}"><span class="n">${i < K.step || done ? '<svg class="ic"><use href="#i-check"/></svg>' : i + 1}</span><span>${esc(s.show)}</span></li>`).join('');
+  let vids = '';
+  if (K.videosShown) {
+    vids = K.videos == null ? '<p class="opt-label vids-h">Video dhoondh raha hoon…</p><div class="skel vskel"><b></b><div><em></em><em></em></div></div>'
+      : K.videos.length ? `<p class="opt-label vids-h">YouTube par video</p>${vidList(K.videos)}`
+        : `<button class="yt-more" data-ytsearch="recipe">YouTube par dhoondhiye<svg class="ic"><use href="#i-arrow"/></svg></button>`;
+  }
+  panel(`<div class="recipe">
+    <div class="rc-head">${K.videos?.[0] ? `<span class="rc-ph" style="background-image:url('https://i.ytimg.com/vi/${encodeURIComponent(K.videos[0].id)}/mqdefault.jpg')"></span>` : '<span class="rc-ph pot">🍲</span>'}<span><small>Vidhi</small><b>${esc(cap(K.dish))}</b>${info ? `<em>${esc(info)}</em>` : ''}</span></div>
+    <p class="opt-label">Saaman</p>
+    <div class="ingr">${r.ingredients.map(g => `<span>${esc(g.name)}${g.qty ? ` <small>${esc(g.qty)}</small>` : ''}</span>`).join('')}</div>
+    <p class="opt-label">Step ${done ? `${r.steps.length}/${r.steps.length}` : K.step < 0 ? `0/${r.steps.length}` : `${K.step + 1}/${r.steps.length}`}</p>
+    <ol class="rsteps">${steps}</ol>
+    <div class="rc-nav">
+      <button data-rc="prev" ${K.step <= 0 ? 'disabled' : ''}><svg class="ic"><use href="#i-back"/></svg>Peeche</button>
+      <button data-rc="again">Phir se</button>
+      <button class="go" data-rc="next">${done ? 'Ho gaya' : K.step < 0 ? 'Shuru karein' : 'Aage'}<svg class="ic"><use href="#i-arrow"/></svg></button>
+    </div>
+    ${K.videosShown ? '' : '<button class="yt-more" data-rc="video"><svg class="ic"><use href="#i-video"/></svg>YouTube par video dekhiye</button>'}
+    ${vids}</div>`);
+  const now = $('#panel .rsteps li.now');
+  if (now) now.scrollIntoView({ block: 'center' });
+}
+
+/* bhajans and songs */
+function renderVideosLoading() {
+  panel(`<div class="searching"><p class="s-title"><i></i>${esc(cap(V.label || 'Video'))} dhoondh raha hoon…</p>
+    <div class="skel vskel"><b></b><div><em></em><em></em></div></div><div class="skel vskel"><b></b><div><em></em><em></em></div></div><div class="skel vskel"><b></b><div><em></em><em></em></div></div></div>`);
+}
+function renderVideos(playing = null) {
+  const head = V.deity ? `<span class="deity-ic">${esc(V.deity.letter)}</span>` : '<span class="deity-ic song">♪</span>';
+  panel(`<div class="shop-head">${head}<span><small>${V.kind === 'bhajan' ? 'Bhajan' : 'Gaane'}</small><b>${esc(cap(V.label))}</b></span></div>
+    ${playing ? `<p class="hint playing">YouTube par chal raha hai: ${esc(playing.title)}</p>` : ''}
+    ${vidList(V.list)}
+    <button class="yt-more" data-ytsearch="music">Aur dekhiye YouTube par<svg class="ic"><use href="#i-arrow"/></svg></button>`);
+}
+function renderDeities() {
+  panel(`<p class="opt-label">Kaunse bhagwaan ke bhajan?</p><div class="deities">${Md.DEITIES.map(d => `
+    <button class="deity" data-deity="${d.id}"><span class="deity-ic">${esc(d.letter)}</span><b>${esc(d.name)}</b></button>`).join('')}</div>`);
+}
+const SONG_CHIPS = ['Lata Mangeshkar', 'Kishore Kumar', 'Mohammed Rafi', 'Purane gaane', 'Ghazal'];
+function renderSongAsk() {
+  panel(`<div class="want"><span class="want-ic">🎵</span><b>Gaane</b><small>Kaunsa gaana sunna hai?</small><div class="chips">${SONG_CHIPS.map(s => `<button data-song="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`);
+}
+
+/* no internet */
+function renderNetOff(waiting = false) {
+  panel(`<div class="netoff"><span class="net-ic"><svg viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1.3" fill="currentColor" stroke="none"/><path class="x" d="M3 3l18 18"/></svg></span>
+    <h3>${waiting ? 'Internet chalu ho raha hai…' : 'Internet band ya dheema hai'}</h3>
+    <p>${waiting ? 'Bas kuch second. Internet aate hi main aage badhunga.' : 'Wi-Fi ya Mobile data chalu karna hoga.'}</p>
+    ${waiting ? '<div class="net-wait"><i></i></div>' : `<div class="net-btns"><button class="go" data-net="on">Haan, chalu kar do</button><button data-net="no">Abhi nahi</button></div>`}</div>`);
+}
+
 function showCats() {
   panel(`<div class="cats">${B.CATALOG.map(c => `<button class="cat" data-cat="${c.id}"><i>${c.emoji}</i>${cap(c.name)}</button>`).join('')}</div><p class="hint">Jo chahiye, uski tasveer par dabaiye${AI.ready ? ', ya kuch aur boliye' : ''}</p>`);
 }
@@ -1528,6 +2492,44 @@ $('#panel').addEventListener('click', (e) => {
   if (ch && S.stage === 'callWho') { const h = RS.profile().helper; interrupt(); return callConfirm({ name: h.name || h.relation, number: h.number }); }
   const cp = e.target.closest('[data-callpick]');
   if (cp && S.stage === 'callPick') { interrupt(); return callConfirm(C.matches[+cp.dataset.callpick]); }
+  const rc = e.target.closest('[data-rc]');
+  if (rc && S.stage === 'recipe' && K.data) {
+    interrupt();
+    const c = rc.dataset.rc;
+    return recipeHear({ type: '' }, [{ next: 'aage', prev: 'peeche', again: 'phir se', video: 'video' }[c]]);
+  }
+  const vb = e.target.closest('[data-video]');
+  if (vb) {
+    interrupt();
+    if (S.stage === 'recipe' && K.videos) return playVideo(K.videos[+vb.dataset.video], false);
+    if (V.list[+vb.dataset.video]) return playVideo(V.list[+vb.dataset.video], true);
+    return;
+  }
+  const ys = e.target.closest('[data-ytsearch]');
+  if (ys) { interrupt(); return ys.dataset.ytsearch === 'recipe' ? openSearch(K.vq, `${K.dish} ki vidhi`, true) : openSearch(V.query, V.label, true); }
+  const dt = e.target.closest('[data-deity]');
+  if (dt && S.stage === 'musicWho') {
+    const d = Md.DEITY_BY_ID[dt.dataset.deity];
+    interrupt(); showHeard(`${d.name} ke bhajan`);
+    return findVideos(d.query, 'bhajan', `${d.name} ke bhajan`, d);
+  }
+  const sg = e.target.closest('[data-song]');
+  if (sg && S.stage === 'musicWho') { interrupt(); showHeard(sg.dataset.song); return findVideos(`${sg.dataset.song} songs`, 'song', `${sg.dataset.song} ke gaane`); }
+  const nb = e.target.closest('[data-net]');
+  if (nb && S.stage === 'netOff') {
+    interrupt();
+    return nb.dataset.net === 'on' ? turnNetOn() : netGiveUp('Theek hai. Internet chalu ho jaaye to mujhe phir se boliye.');
+  }
+  const hb = e.target.closest('[data-hist]');
+  if (hb) { const h = histList()[+hb.dataset.hist]; return h && startFlow(3, h.say); }
+  const so = e.target.closest('[data-sos]');
+  if (so && ['sosConfirm', 'sosAfter', 'calling', 'done'].includes(S.stage) && S.task === 'sos') {
+    interrupt();
+    const a = so.dataset.sos;
+    if (a === '112') return sos112();
+    if (a === 'send') return sosSend();
+    if (a === 'call') return sosAfterHear({ type: 'yes' }, ['haan']);
+  }
   const flow = e.target.closest('[data-flow]');
   if (flow) return startFlow(+flow.dataset.flow);
   const who = e.target.closest('[data-person]');
@@ -1552,6 +2554,7 @@ function orbTap() {
   hear(++S.gen);
 }
 $('#orb').addEventListener('click', orbTap);
+$('#homeBtn').addEventListener('click', goHome);
 $('#floatOrb').addEventListener('click', () => (S.stage === 'done' ? closeApp() : orbTap()));
 $('#showMe').addEventListener('click', () => { interrupt(); showMeAction(); });
 $('#permAllow').addEventListener('click', allowPerm);
@@ -1582,14 +2585,14 @@ body.classList.add('idle');
 renderWelcome();
 {
   const prof = savedProfile();
-  if (prof?.done) { applyProfile(prof); Shop?.onboarded?.(); }
+  if (prof?.done) { applyProfile(prof); renderWelcome(); Shop?.onboarded?.(); }
   else {
     runOnboarding($('#screen'), {
       listen: listenOnce, speak: (t, r) => speak(t, r),
       stop: () => { stopListening(); Voice.stop(); body.classList.remove('speaking'); },
       unlock: () => Voice.unlock(), native: IS_NATIVE,
     }).then((p) => {
-      applyProfile(p); Shop?.onboarded?.();
+      applyProfile(p); renderWelcome(); Shop?.onboarded?.();
       setStatus(idleStatus());
       if (!p.skipped) { body.classList.remove('idle'); S.stage = 'ask'; renderSuggest(); say(GREETING); }
     });
@@ -1613,4 +2616,4 @@ tick(); setInterval(tick, 20000);
 })();
 
 // for automated tests
-window.__basbolo = { S, R, C, M, handle, onShop, missingWords: () => [...Voice.missing] };
+window.__basbolo = { S, R, C, M, K, V, NET, E, F, histList, handle, onShop, missingWords: () => [...Voice.missing] };

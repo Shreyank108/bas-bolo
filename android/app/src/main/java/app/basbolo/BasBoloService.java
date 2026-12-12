@@ -39,7 +39,9 @@ public class BasBoloService extends Service {
     static BasBoloService instance;
 
     private WindowManager wm;
-    private TextView caption;                       // the navy card with what Bas Bolo said: its own window
+    private TextView caption;                       // the navy card with what Bas Bolo said
+    private TextView showMe;                        // haldi "Mujhe dikhao" under it, while guiding in another app
+    private android.widget.LinearLayout box;        // caption + "Mujhe dikhao": its own window
     private FrameLayout orb;                        // the round button: its own window, so text never moves it
     private View dot;
     private WindowManager.LayoutParams lp, clp;     // orb, caption (both TOP|LEFT, in screen pixels)
@@ -47,7 +49,7 @@ public class BasBoloService extends Service {
     private long movedAt;
     private android.animation.ValueAnimator snap;
     private String said = "", heard = "";
-    private boolean listening, speaking, thinking;
+    private boolean listening, speaking, thinking, guiding;
 
     static void start(Context c) {
         Intent i = new Intent(c, BasBoloService.class);
@@ -152,7 +154,7 @@ public class BasBoloService extends Service {
 
     void hideBubble() {
         if (snap != null) snap.cancel();
-        if (captionShown) { try { wm.removeView(caption); } catch (RuntimeException ignored) { } captionShown = false; }
+        if (captionShown) { try { wm.removeView(box); } catch (RuntimeException ignored) { } captionShown = false; }
         if (!bubbleShown) return;
         try { wm.removeView(orb); } catch (RuntimeException ignored) { }
         bubbleShown = false;
@@ -166,7 +168,7 @@ public class BasBoloService extends Service {
         if (lp == null || !bubbleShown || target == null) return;
         if (userMoved && System.currentTimeMillis() - movedAt < 15000) return;
         android.graphics.Rect mine = new android.graphics.Rect(lp.x, lp.y, lp.x + orbSize(), lp.y + orbSize());
-        if (captionShown) mine.union(clp.x, clp.y, clp.x + caption.getWidth(), clp.y + caption.getHeight());
+        if (captionShown) mine.union(clp.x, clp.y, clp.x + box.getWidth(), clp.y + box.getHeight());
         mine.inset(-dp(8), -dp(8));
         if (!android.graphics.Rect.intersects(mine, target)) return;
         int h = screenH();
@@ -174,10 +176,10 @@ public class BasBoloService extends Service {
         moveOrb(lp.x, y, true);
     }
 
-    void update(String said, String heard, boolean listening, boolean speaking, boolean thinking) {
+    void update(String said, String heard, boolean listening, boolean speaking, boolean thinking, boolean guiding) {
         this.said = said == null ? "" : said.trim();
         this.heard = heard == null ? "" : heard.trim();
-        this.listening = listening; this.speaking = speaking; this.thinking = thinking;
+        this.listening = listening; this.speaking = speaking; this.thinking = thinking; this.guiding = guiding;
         if (bubbleShown) render();
     }
 
@@ -187,12 +189,14 @@ public class BasBoloService extends Service {
         else if (thinking) text = (text.isEmpty() ? "" : text + "\n") + "Soch raha hoon…";
         if (!heard.isEmpty() && !listening) text = "“" + heard + "”\n" + text;
         caption.setText(text);
+        caption.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+        showMe.setVisibility(guiding ? View.VISIBLE : View.GONE);
         GradientDrawable bg = (GradientDrawable) orb.getBackground();
         bg.setColor(Color.parseColor(listening ? "#1E8A4C" : "#1F2A6B"));
         dot.setScaleX(speaking ? 1.25f : 1f);
         dot.setScaleY(speaking ? 1.25f : 1f);
-        if (text.isEmpty()) {
-            if (captionShown) { try { wm.removeView(caption); } catch (RuntimeException ignored) { } captionShown = false; }
+        if (text.isEmpty() && !guiding) {
+            if (captionShown) { try { wm.removeView(box); } catch (RuntimeException ignored) { } captionShown = false; }
             return;
         }
         placeCaption();
@@ -203,13 +207,14 @@ public class BasBoloService extends Service {
      * orb in the lower half -> card above it, upper half -> below it. Kept fully on screen.
      */
     private void placeCaption() {
-        if (!bubbleShown || caption.getText().length() == 0) return;
+        if (!bubbleShown || (caption.getText().length() == 0 && !guiding)) return;
         int sw = screenW(), sh = screenH(), m = margin(), size = orbSize();
         int maxW = Math.min(dp(290), sw - 2 * m);
         caption.setMaxWidth(maxW);
-        caption.measure(View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
+        box.setGravity(onRight() ? Gravity.END : Gravity.START); // "Mujhe dikhao" lines up with the orb's side
+        box.measure(View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(sh, View.MeasureSpec.AT_MOST));
-        int w = caption.getMeasuredWidth(), h = caption.getMeasuredHeight();
+        int w = box.getMeasuredWidth(), h = box.getMeasuredHeight();
         int x = onRight() ? lp.x + size - w : lp.x;
         boolean above = lp.y + size / 2 > sh / 2;
         int y = above ? lp.y - dp(8) - h : lp.y + size + dp(8);
@@ -217,8 +222,8 @@ public class BasBoloService extends Service {
         clp.y = Math.max(dp(24), Math.min(y, sh - h - dp(24)));
         clp.width = w; clp.height = h;
         try {
-            if (captionShown) wm.updateViewLayout(caption, clp);
-            else { wm.addView(caption, clp); captionShown = true; }
+            if (captionShown) wm.updateViewLayout(box, clp);
+            else { wm.addView(box, clp); captionShown = true; }
         } catch (RuntimeException e) {
             Log.w(NativeVoice.TAG, "caption", e);
         }
@@ -274,6 +279,32 @@ public class BasBoloService extends Service {
         caption.setElevation(dp(4));
         caption.setOnClickListener(v -> openApp());
 
+        showMe = new TextView(this);
+        showMe.setText("👆  Mujhe dikhao");
+        showMe.setTextColor(Color.parseColor("#161A3A"));
+        showMe.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        showMe.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        showMe.setGravity(Gravity.CENTER);
+        showMe.setPadding(dp(20), dp(12), dp(20), dp(12));
+        GradientDrawable sbg = new GradientDrawable();
+        sbg.setColor(Color.parseColor("#F2B705"));
+        sbg.setCornerRadius(dp(26));
+        showMe.setBackground(sbg);
+        showMe.setElevation(dp(4));
+        showMe.setContentDescription("Mujhe dikhao: sahi button par peela gola");
+        showMe.setOnClickListener(v -> { MainActivity a = MainActivity.current; if (a != null) a.showMeFromBubble(); });
+
+        box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding(dp(2), dp(2), dp(2), dp(6));
+        box.setClipToPadding(false);
+        box.addView(caption, new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
+        android.widget.LinearLayout.LayoutParams slp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = dp(8);
+        box.addView(showMe, slp);
+
         orb = new FrameLayout(this);
         GradientDrawable obg = new GradientDrawable();
         obg.setShape(GradientDrawable.OVAL);
@@ -282,12 +313,10 @@ public class BasBoloService extends Service {
         orb.setBackground(obg);
         orb.setElevation(dp(6));
         orb.setContentDescription("Bas Bolo se boliye");
-        dot = new View(this);
-        GradientDrawable dbg = new GradientDrawable();
-        dbg.setShape(GradientDrawable.OVAL);
-        dbg.setColor(Color.parseColor("#F2B705"));
-        dot.setBackground(dbg);
-        orb.addView(dot, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+        android.widget.ImageView mark = new android.widget.ImageView(this);   // the app's speech-bubble mark
+        mark.setImageResource(R.drawable.ic_orb_glyph);
+        dot = mark;
+        orb.addView(dot, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
         orb.setOnTouchListener(new Drag());
 
         int type = Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY

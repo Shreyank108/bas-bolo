@@ -28,6 +28,9 @@ final class ShopScreen {
     final List<JSONObject> products = new ArrayList<>();
     JSONObject cart;
     final List<JSONObject> buttons = new ArrayList<>();
+    /** Swiggy / Zomato food: restaurant cards on the results, dishes with their ADD on a menu. */
+    final List<JSONObject> restos = new ArrayList<>();
+    final List<JSONObject> dishes = new ArrayList<>();
     private final Map<String, Rect> rects = new LinkedHashMap<>();
 
     // Zepto puts a hair space between ₹ and the number
@@ -38,7 +41,16 @@ final class ShopScreen {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern CART_SCREEN = Pattern.compile("bill (details|summary)|item total|to pay|grand total|delivery (charge|fee)|handling (charge|fee)|^checkout$|^(my|your) cart$|^cart$", Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     private static final Pattern VIEW_CART = Pattern.compile("view cart|go to cart|^cart$", Pattern.CASE_INSENSITIVE);
-    private static final Pattern PROCEED = Pattern.compile("proceed|place order|continue|checkout|click to pay|pay ₹|select (delivery )?address|add address|login to proceed", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PROCEED = Pattern.compile("proceed|place order|continue|checkout|click to pay|pay ₹|(select|choose) (delivery )?address|add (new )?address|login to proceed", Pattern.CASE_INSENSITIVE);
+    // Blinkit's "Select delivery location" sheet with the saved addresses
+    private static final Pattern ADDRESS = Pattern.compile("select (a |your )?(delivery )?(location|address)|saved addresses|choose (a )?delivery address", Pattern.CASE_INSENSITIVE);
+    // food apps: "Replace cart items?" when the cart holds another restaurant's food, and the customise sheet's button
+    private static final Pattern REPLACE = Pattern.compile("replace cart|items? already in (your )?cart|start (a )?new cart|discard (the |your )?(selection|cart)|cart contains (items|dishes) from|clear (the )?cart", Pattern.CASE_INSENSITIVE);
+    private static final Pattern REPLACE_BTN = Pattern.compile("^(replace|yes,? (replace|start afresh|start new)|start afresh|yes)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ADD_ITEM = Pattern.compile("^(add item|add to cart|add \\d+ items?)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern FOOD_CART = Pattern.compile("bill (details|summary)|item total|to pay|grand total", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MINS = Pattern.compile("(\\d+)\\s*[-–]\\s*(\\d+)\\s*mins?|(\\d+)\\s*mins?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern RATING = Pattern.compile("^([1-5](\\.\\d)?)(\\s*\\(.*\\))?$");
     private static final Pattern LOGIN = Pattern.compile("enter (your )?(mobile|phone)|log ?in|sign ?in|continue with (phone|mobile)", Pattern.CASE_INSENSITIVE);
 
     static ShopScreen read(AccessibilityNodeInfo root, int screenH) {
@@ -61,11 +73,18 @@ final class ShopScreen {
         }
         if (s.secure) { s.screen = "secure"; s.products.clear(); return s; } // never look further on such a screen
 
+        String text = words.toString();
+        if ("zomato".equals(s.app) || "instamart".equals(s.app) && isSwiggyFood(all)) {
+            s.readFood(all, screenH, text);
+            return s;
+        }
         if ("zepto".equals(s.app)) s.readZepto(all, screenH); else s.readProducts(all, screenH);
         s.readButtons(all);
-        String text = words.toString();
         if (PAYMENT.matcher(text).find()) s.screen = "payment";
+        // Blinkit's cart also lists "you might also like" products: its checkout bar decides
+        else if (hasId(all, "cv_checkout_container") || hasId(all, "cl_cart_checkout")) s.screen = "cart";
         else if (!s.products.isEmpty()) s.screen = hasId(all, "touch_outside") ? "sheet" : "results";
+        else if (ADDRESS.matcher(text).find() || hasId(all, "location_title")) s.screen = "address";
         else if (CART_SCREEN.matcher(text).find()) s.screen = "cart";
         else if (LOGIN.matcher(text).find()) s.screen = "login";
         if ("sheet".equals(s.screen)) {
@@ -185,6 +204,165 @@ final class ShopScreen {
         }
     }
 
+    /* =================== Swiggy / Zomato food =================== */
+
+    // Swiggy's food screens (search, restaurant menu, food cart), not Instamart's grocery ones
+    private static boolean isSwiggyFood(List<AccessibilityNodeInfo> all) {
+        for (AccessibilityNodeInfo n : all) {
+            String i = id(n);
+            if (i.equals("add_item_button") || i.equals("restaurant_item_container") || i.equals("restaurant_name") || i.equals("restaurant_title")
+                    || i.equals("food_disc_toolbar_container") || i.equals("recommended_menu_item")) return true;
+            if (own(n).matches("(?i)Showing results in Food")) return true;
+        }
+        return false;
+    }
+
+    private void readFood(List<AccessibilityNodeInfo> all, int screenH, String text) {
+        app = "zomato".equals(app) ? "zomato" : "swiggy";
+        readRestos(all, screenH);
+        readDishes(all, screenH);
+        readButtons(all);
+        boolean replaceBtn = rects.containsKey("replace");
+        // menus and results carry bank offers ("…with HDFC Credit Card"): payment words count only on other screens
+        if (REPLACE.matcher(text).find() && replaceBtn) screen = "replace";
+        else if (rects.containsKey("additem")) screen = "custom";
+        else if (FOOD_CART.matcher(text).find() && dishes.size() < 3) screen = "cart";
+        else if (!dishes.isEmpty()) screen = "menu";
+        else if (!restos.isEmpty()) screen = "restos";
+        else if (PAYMENT.matcher(text).find()) screen = "payment";
+        else if (ADDRESS.matcher(text).find()) screen = "address";
+        else if (LOGIN.matcher(text).find()) screen = "login";
+        else if (searchNode != null) screen = "search";
+    }
+
+    /** Restaurant cards: a clickable box with a rating and a delivery time ("20-25 mins"). */
+    private void readRestos(List<AccessibilityNodeInfo> all, int screenH) {
+        List<AccessibilityNodeInfo> cards = new ArrayList<>();
+        List<List<String>> textsOf = new ArrayList<>();
+        // Swiggy's carousel cards are not clickable themselves (a child is): any box holding a name, a rating and a time
+        for (AccessibilityNodeInfo n : all) {
+            if (!visible(n) || n.getChildCount() == 0) continue;
+            Rect r = new Rect();
+            n.getBoundsInScreen(r);
+            if (r.height() < 150 || r.bottom > screenH) continue;
+            List<String> t = new ArrayList<>();
+            ownsUnder(n, t, 0);
+            if (t.size() > 25) continue; // a whole list, not one card
+            boolean time = false, rating = false, name = false;
+            for (String x : t) {
+                String y = x.trim();
+                if (MINS.matcher(y).find()) time = true;
+                else if (RATING.matcher(y).matches()) rating = true;
+                else if (nameLike(y)) name = true;
+            }
+            if (!time || !rating || !name) continue;
+            cards.add(n); textsOf.add(t);
+        }
+        // a card inside a card: keep the inner one
+        int i = 0;
+        for (int c = 0; c < cards.size() && restos.size() < 8; c++) {
+            Rect rc = new Rect();
+            cards.get(c).getBoundsInScreen(rc);
+            boolean outer = false;
+            for (int d = 0; d < cards.size(); d++) {
+                if (d == c) continue;
+                Rect rd = new Rect();
+                cards.get(d).getBoundsInScreen(rd);
+                if (rc.contains(rd) && !rc.equals(rd)) { outer = true; break; }
+            }
+            if (outer) continue;
+            boolean twin = false; // a box and its only child, same size: one card
+            for (JSONObject k : restos) { Rect rk = rects.get(k.optString("key")); if (rc.equals(rk)) { twin = true; break; } }
+            if (twin) continue;
+            String name = text(find(cards.get(c), "list_item_title")), rating = "", time = "";
+            boolean ad = false;
+            for (String x : textsOf.get(c)) {
+                String y = x.trim();
+                Matcher m = MINS.matcher(y);
+                if (time.isEmpty() && m.find()) { time = m.group(); continue; }
+                if (rating.isEmpty() && RATING.matcher(y).matches()) { rating = y.replaceAll("\\s*\\(.*", ""); continue; }
+                if (y.equalsIgnoreCase("ad") || y.equalsIgnoreCase("promoted") || y.equalsIgnoreCase("sponsored")) { ad = true; continue; }
+                if (name.isEmpty() && nameLike(y)) name = y;
+            }
+            if (name.isEmpty()) continue;
+            try {
+                String key = "r" + i++;
+                restos.add(new JSONObject().put("key", key).put("name", name).put("rating", rating).put("time", time).put("ad", ad));
+                put(key, cards.get(c));
+            } catch (Exception ignored) { }
+        }
+    }
+
+    private static boolean nameLike(String y) {
+        return y.length() >= 3 && !y.matches("(?i).*(off|₹|items|free delivery|flat|km\\b|•|deal|^ad$|promoted|sponsored).*") && !y.matches("[\\d.\\s()kK+]+");
+    }
+
+    /** A menu's dishes: every ADD button, with the dish name and price from its card. */
+    private void readDishes(List<AccessibilityNodeInfo> all, int screenH) {
+        List<AccessibilityNodeInfo> adds = new ArrayList<>();
+        for (AccessibilityNodeInfo n : all) {
+            if (!n.isClickable() || !visible(n)) continue;
+            String l = label(n, 20).trim();
+            if (!l.matches("(?i)add|add button|add\\s*\\+|\\+\\s*add")) continue;
+            Rect r = new Rect();
+            n.getBoundsInScreen(r);
+            if (r.bottom > screenH || r.height() < 40) continue;
+            boolean inside = false;
+            for (AccessibilityNodeInfo a : adds) { Rect ra = new Rect(); a.getBoundsInScreen(ra); if (ra.contains(r)) { inside = true; break; } }
+            if (inside) continue;
+            adds.removeIf(a -> { Rect ra = new Rect(); a.getBoundsInScreen(ra); return r.contains(ra); }); // keep the outer button
+            adds.add(n);
+        }
+        int i = 0;
+        for (AccessibilityNodeInfo add : adds) {
+            AccessibilityNodeInfo card = add.getParent(), nameNode = null;
+            for (int up = 0; card != null && up < 12; up++, card = card.getParent()) {
+                if (holdsOther(card, add, adds)) { card = null; break; } // climbed past this dish's own card
+                nameNode = find(card, "dish_name");
+                if (nameNode == null) nameNode = find(card, "title");
+                if (nameNode == null) nameNode = find(card, "item_name");
+                if (nameNode != null) break;
+            }
+            if (card == null || nameNode == null) continue;
+            String name = own(nameNode);
+            if (name.isEmpty()) continue;
+            List<String> t = new ArrayList<>();
+            ownsUnder(card, t, 0);
+            double price = 0;
+            boolean custom = false;
+            for (String x : t) {
+                if (x.toLowerCase(java.util.Locale.ROOT).contains("customi")) custom = true;
+                if (price == 0 && x.contains("₹") && !x.matches("(?i).*(above|off|order).*")) price = money(x);
+            }
+            try {
+                String key = "d" + i++;
+                dishes.add(new JSONObject().put("key", key).put("name", name).put("price", price).put("custom", custom));
+                put(key, card);
+                put(key + ".add", add);
+            } catch (Exception ignored) { }
+        }
+    }
+
+    private static boolean holdsOther(AccessibilityNodeInfo box, AccessibilityNodeInfo mine, List<AccessibilityNodeInfo> adds) {
+        Rect b = new Rect();
+        box.getBoundsInScreen(b);
+        for (AccessibilityNodeInfo a : adds) {
+            if (a.equals(mine)) continue;
+            Rect r = new Rect();
+            a.getBoundsInScreen(r);
+            if (b.contains(r)) return true;
+        }
+        return false;
+    }
+
+    // own words (text, or content description) of every node under n, in order
+    private static void ownsUnder(AccessibilityNodeInfo n, List<String> out, int depth) {
+        if (n == null || depth > 10 || out.size() > 40) return;
+        String o = own(n);
+        if (!o.isEmpty() && !o.matches("[\\uE000-\\uF8FF\\s]+")) out.add(o);
+        for (int i = 0; i < n.getChildCount(); i++) ownsUnder(n.getChild(i), out, depth + 1);
+    }
+
     private static void textsUnder(AccessibilityNodeInfo n, List<String> out, int depth) {
         if (n == null || depth > 8 || out.size() > 30) return;
         for (int i = 0; i < n.getChildCount(); i++) {
@@ -208,9 +386,16 @@ final class ShopScreen {
 
     private void readButtons(List<AccessibilityNodeInfo> all) {
         int i = 0;
+        int addr = 0;
         for (AccessibilityNodeInfo n : all) {
-            if (!n.isClickable() || !visible(n)) continue;
+            if (!visible(n)) continue;
+            // WhatsApp's call menu (Voice call / Video call) is a pop-up whose rows are not marked clickable
+            boolean menuRow = !n.isClickable() && "whatsapp".equals(app) && label(n, 30).matches("(?i)(video|voice) call|वीडियो कॉल|वॉइस कॉल");
+            if (!n.isClickable() && !menuRow) continue;
             String l = label(n, 60);
+            String nid = id(n).toLowerCase(java.util.Locale.ROOT);
+            // WhatsApp's video button and the dialer's green button, by id too (the label changes with the phone's language)
+            if (l.isEmpty() && (nid.contains("video_call") || nid.contains("voice_call") || nid.contains("call_button") || nid.equals("send"))) l = nid;
             if (l.isEmpty() || l.startsWith("\\u") || l.length() < 2) continue;
             String key = null;
             if (cart == null && VIEW_CART.matcher(l).find()) {
@@ -223,11 +408,21 @@ final class ShopScreen {
                     Matcher c = Pattern.compile("(\\d+) items?", Pattern.CASE_INSENSITIVE).matcher(l);
                     if (c.find()) cart.put("items", Integer.parseInt(c.group(1)));
                 } catch (Exception ignored) { }
-            } else if ("whatsapp".equals(app) && !rects.containsKey("video") && l.matches("(?i)video ?call")) {
+            } else if ("whatsapp".equals(app) && !rects.containsKey("send") && (l.matches("(?i)send|भेजें|भेजो") || nid.equals("send"))) {
+                key = "send"; // the person presses it: we never send a message for them
+            } else if ("whatsapp".equals(app) && !rects.containsKey("video") && (l.matches("(?i)video ?call|वीडियो कॉल") || nid.contains("video_call"))) {
                 key = "video";
-            } else if ("whatsapp".equals(app) && !rects.containsKey("voice") && l.matches("(?i)(voice |audio )?call")) {
+            } else if ("whatsapp".equals(app) && !rects.containsKey("voice") && (l.matches("(?i)(voice|audio) call|वॉइस कॉल") || nid.contains("voice_call") || nid.contains("audio_call"))) {
                 key = "voice";
-            } else if ("dialer".equals(app) && !rects.containsKey("dial") && l.matches("(?i)(dial|call|voice call|make call|place call)")) {
+            } else if ("whatsapp".equals(app) && !rects.containsKey("callmenu") && l.matches("(?i)call|कॉल")) {
+                key = "callmenu"; // newer WhatsApp: one call button that opens Voice call / Video call
+            } else if (("swiggy".equals(app) || "zomato".equals(app)) && !rects.containsKey("additem") && ADD_ITEM.matcher(l).find()) {
+                key = "additem"; // the customise sheet's "Add item ₹269"
+            } else if (("swiggy".equals(app) || "zomato".equals(app)) && !rects.containsKey("replace") && REPLACE_BTN.matcher(l).find()) {
+                key = "replace";
+            } else if (find(n, "location_title") != null && addr < 4) {
+                key = "addr" + addr++; // a saved address; its label starts with its name ("Home")
+            } else if ("dialer".equals(app) && !rects.containsKey("dial") && (l.matches("(?i)(dial|call|voice call|make call|place call|कॉल करें|कॉल)") || nid.contains("dialpad_voice_call_button") || nid.equals("dialpad_floating_action_button"))) {
                 key = "dial";
             } else if ("maps".equals(app) && !rects.containsKey("start") && l.matches("(?i)(start|start navigation|navigate|शुरू करें|शुरू|आरंभ करें)")) {
                 key = "start";
@@ -256,6 +451,8 @@ final class ShopScreen {
             o.put("products", new JSONArray(products));
             o.put("cart", cart == null ? JSONObject.NULL : cart);
             o.put("buttons", new JSONArray(buttons));
+            if (!restos.isEmpty()) o.put("restos", new JSONArray(restos));
+            if (!dishes.isEmpty()) o.put("dishes", new JSONArray(dishes));
             return o.toString();
         } catch (Exception e) {
             return "{}";
@@ -287,7 +484,8 @@ final class ShopScreen {
         switch (pkg) {
             case "com.grofers.customerapp": return "blinkit";
             case "com.zeptoconsumerapp": return "zepto";
-            case "in.swiggy.android": return "instamart";
+            case "in.swiggy.android": return "instamart"; // Swiggy's food screens are told apart in read() ("swiggy")
+            case "com.application.zomato": return "zomato";
             case "com.whatsapp": return "whatsapp";
             case "com.google.android.apps.maps": return "maps";
             case "in.amazon.mShop.android.shopping": return "amazon";

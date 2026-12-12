@@ -120,9 +120,28 @@ final class NativeVoice {
             this.maxAlts = Math.max(1, maxAlts);
             this.interim = interim;
             retries = 0;
+            quiet = false;
             startListening(id);
         });
     }
+
+    /**
+     * Listening while Bas Bolo is still speaking, to hear the person talk over it (barge-in). The recognizer also hears
+     * Bas Bolo; the page compares the words with what is being said. Such a session never switches engines (Bas Bolo's
+     * own voice is not a sign that an engine is deaf) and never opens the speech popup.
+     */
+    @JavascriptInterface
+    public void listenQuiet(int id, String lang, int maxAlts) {
+        main.post(() -> {
+            this.lang = lang == null || lang.isEmpty() ? "hi-IN" : lang;
+            this.maxAlts = Math.max(1, maxAlts);
+            this.interim = true;
+            retries = 0;
+            quiet = true;
+            startListening(id);
+        });
+    }
+    private boolean quiet;
 
     @JavascriptInterface
     public void stopListening(int id) {
@@ -148,8 +167,8 @@ final class NativeVoice {
 
     /** What Bas Bolo is doing now, for the floating bubble shown when the app is minimized. */
     @JavascriptInterface
-    public void state(String said, String heard, boolean listening, boolean speaking, boolean thinking, boolean inApp) {
-        main.post(() -> act.onVoiceState(said, heard, listening, speaking, thinking, inApp));
+    public void state(String said, String heard, boolean listening, boolean speaking, boolean thinking, boolean inApp, boolean guiding) {
+        main.post(() -> act.onVoiceState(said, heard, listening, speaking, thinking, inApp, guiding));
     }
 
     /* =================== listening =================== */
@@ -189,7 +208,11 @@ final class NativeVoice {
             return;
         }
         destroyRecognizer();
-        if (engine >= engines.size()) { startPopup(id); return; }
+        if (engine >= engines.size()) {
+            if (quiet) { finish(id, "unsupported"); return; } // never cover the screen with a popup while speaking
+            startPopup(id);
+            return;
+        }
 
         ComponentName which = engines.get(engine);
         recId = id;
@@ -198,7 +221,7 @@ final class NativeVoice {
         try {
             recognizer = which == null ? SpeechRecognizer.createSpeechRecognizer(act)
                     : SpeechRecognizer.createSpeechRecognizer(act, which);
-            recognizer.setRecognitionListener(new Listener(id));
+            recognizer.setRecognitionListener(new Listener(id, quiet));
             recognizer.startListening(recognizerIntent());
             Log.i(TAG, "listen #" + id + " with " + (which == null ? "default recognizer" : which.flattenToShortString()));
         } catch (RuntimeException e) {
@@ -290,7 +313,8 @@ final class NativeVoice {
 
     private final class Listener implements RecognitionListener {
         private final int id;
-        Listener(int id) { this.id = id; }
+        private final boolean quietSession;
+        Listener(int id, boolean quietSession) { this.id = id; this.quietSession = quietSession; }
         private boolean current() { return id == recId; }
 
         @Override public void onReadyForSpeech(Bundle b) { if (current()) emitRec(id, "start", "null"); }
@@ -323,7 +347,7 @@ final class NativeVoice {
             recId = 0;
             Log.i(TAG, "heard nothing #" + id + " (loudest " + loudest + " dB)");
             main.post(NativeVoice.this::destroyIdle);
-            if (!deaf(id)) finish(id, "no-speech");
+            if (quietSession || !deaf(id)) finish(id, "no-speech");
         }
 
         private void done(List<String> alts) {
@@ -343,6 +367,7 @@ final class NativeVoice {
             recId = 0;
             Log.w(TAG, "recognizer error " + code + " on #" + id + " (heard something: " + heardSomething + ", loudest " + loudest + " dB)");
             main.post(NativeVoice.this::destroyIdle);
+            if (quietSession) { finish(id, errorName(code)); return; } // barge-in watching: no engine decisions here
             if (code == 12 || code == 13 || code == 14) { nextEngine(id, "no Hindi, error " + code); return; }
             if (engineBroken(code) && ++engineFailures >= 2) { nextEngine(id, "error " + code + " twice"); return; }
             if ((code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) && deaf(id)) return;

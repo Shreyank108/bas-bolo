@@ -20,6 +20,8 @@
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor" stroke="none"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+      <symbol id="i-mic-solid" viewBox="0 0 24 24"><path d="M12 14.6a3.4 3.4 0 0 0 3.4-3.4V5.4a3.4 3.4 0 1 0-6.8 0v5.8a3.4 3.4 0 0 0 3.4 3.4Z"/><path d="M18.1 10.4a1 1 0 0 0-1 .9 5.1 5.1 0 0 1-10.2 0 1 1 0 1 0-2 .2 7.1 7.1 0 0 0 6.1 6.6V20H9a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2h-2v-1.9a7.1 7.1 0 0 0 6.1-6.6 1 1 0 0 0-1-1.1Z"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
       <symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18M16 10a4 4 0 0 1-8 0"/></symbol>
       <symbol id="i-hand" viewBox="0 0 24 24"><path d="M18 11V9a2 2 0 0 0-4 0M14 10V8a2 2 0 0 0-4 0v2M10 10V4a2 2 0 0 0-4 0v10"/><path d="M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.3l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/></symbol>
@@ -63,7 +65,10 @@
         <section id="assistant" class="assistant">
           <header class="as-top">
             <span class="brand"><span class="mark"></span>Bas Bolo</span>
-            <button id="kbToggle" class="icon-btn" aria-label="Likh kar test karein" title="Mic na ho to likhiye"><svg class="ic"><use href="#i-keyboard"/></svg></button>
+            <span class="top-btns">
+              <button id="homeBtn" class="home-btn" aria-label="Home par jaiye"><svg class="ic"><use href="#i-home"/></svg>Home</button>
+              <button id="kbToggle" class="icon-btn" aria-label="Likh kar test karein" title="Mic na ho to likhiye"><svg class="ic"><use href="#i-keyboard"/></svg></button>
+            </span>
           </header>
           <div class="convo">
             <p id="heard" class="heard" hidden></p>
@@ -75,7 +80,7 @@
             <button id="orb" class="orb" aria-label="Boliye">
               <span class="halo"></span><span class="ripple"></span><span class="ripple r2"></span>
               <span class="core">
-                <svg class="mic-ic" viewBox="0 0 24 24"><use href="#i-mic"/></svg>
+                <svg class="mic-ic" viewBox="0 0 24 24"><use href="#i-mic-solid"/></svg>
                 <span class="eq"><i></i><i></i><i></i><i></i><i></i></span>
                 <span class="spin"></span>
               </span>
@@ -197,7 +202,7 @@
             <button id="showMe" class="show-me" hidden><svg class="ic"><use href="#i-hand"/></svg>Mujhe dikhao</button>
             <button id="floatOrb" class="float-orb" aria-label="Bas Bolo se boliye">
               <span class="ripple"></span>
-              <svg class="mic-ic" viewBox="0 0 24 24"><use href="#i-mic"/></svg>
+              <svg class="mic-ic" viewBox="0 0 24 24"><use href="#i-mic-solid"/></svg>
               <span class="eq"><i></i><i></i><i></i><i></i></span>
             </button>
           </div>

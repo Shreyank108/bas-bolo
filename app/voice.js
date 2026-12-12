@@ -66,6 +66,17 @@ const DICT = {
   jhatpat: 'झटपट', turant: 'तुरंत', pados: 'पड़ोस',
   akshar: 'अक्षर', assam: 'असम', bazaar: 'बाज़ार', chuski: 'चुस्की', gold: 'गोल्ड', kalam: 'कलम', lekhni: 'लेखनी', likho: 'लिखो',
   rekha: 'रेखा', sahyadri: 'सह्याद्रि', saral: 'सरल', sulekh: 'सुलेख',
+  // recipes, bhajans, YouTube, internet
+  banana: 'बनाना', bana: 'बना', sikhata: 'सिखाता', vidhi: 'विधि', iski: 'इसकी', bataunga: 'बताऊँगा', agla: 'अगला',
+  youtube: 'यूट्यूब', khol: 'खोल', aana: 'आना', dikhane: 'दिखाने', chalaoon: 'चलाऊँ', pasand: 'पसंद', achhe: 'अच्छे',
+  bhajan: 'भजन', bhagwaan: 'भगवान', gaana: 'गाना', gaane: 'गाने', gaayak: 'गायक', purane: 'पुराने', ghazal: 'ग़ज़ल',
+  shri: 'श्री', hanuman: 'हनुमान', krishna: 'कृष्ण', shiv: 'शिव', ram: 'राम', ganesh: 'गणेश', durga: 'दुर्गा', maa: 'माँ',
+  sai: 'साईं', baba: 'बाबा', lakshmi: 'लक्ष्मी', lata: 'लता', mangeshkar: 'मंगेशकर', kishore: 'किशोर', kumar: 'कुमार',
+  mohammed: 'मोहम्मद', rafi: 'रफ़ी', band: 'बंद', kahein: 'कहें', wi: 'वाई', fi: 'फ़ाई', mobile: 'मोबाइल', data: 'डेटा',
+  aate: 'आते', badhunga: 'बढ़ूँगा', shayad: 'शायद', signal: 'सिग्नल', kamzor: 'कमज़ोर',
+  ghabraiye: 'घबराइए', lagaoon: 'लगाऊँ', emergency: 'इमरजेंसी', message: 'मैसेज', bhejoon: 'भेजूँ', chala: 'चला', jaayega: 'जाएगा',
+  laga: 'लगा', paneer: 'पनीर', kaise: 'कैसे', banate: 'बनाते', sunaao: 'सुनाओ', shreyank: 'श्रेयांक',
+  biryani: 'बिरयानी', mangwa: 'मंगवा', zomato: 'ज़ोमैटो', pizza: 'पिज़्ज़ा', karo: 'करो', item: 'आइटम', dish: 'डिश', restaurant: 'रेस्टोरेंट', restaurants: 'रेस्टोरेंट्स', hatana: 'हटाना', replace: 'रिप्लेस', khana: 'खाना', kholkar: 'खोलकर', har: 'हर', daalwa: 'डलवा', karunga: 'करूँगा', dosa: 'डोसा', thali: 'थाली', dikhe: 'दिखे', maang: 'मांग', see: 'सी', all: 'ऑल', dikhenge: 'दिखेंगे', menu: 'मेनू', yahi: 'यही', ungli: 'उंगली', khiskaiye: 'खिसकाइए', aaye: 'आए', size: 'साइज़', extra: 'एक्स्ट्रा', chuna: 'चुना', pada: 'पड़ा', naya: 'नया', padega: 'पड़ेगा', saved: 'सेव्ड', na: 'ना', pate: 'पते', apna: 'अपना', dhyan: 'ध्यान', daalna: 'डालना', chunenge: 'चुनेंगे', dabane: 'दबाने', pakka: 'पक्का', hoga: 'होगा', lagenge: 'लगेंगे', wahin: 'वहीं', aayega: 'आएगा', jaunga: 'जाऊँगा', chhota: 'छोटा', khula: 'खुला', khulega: 'खुलेगा', home: 'होम', agar: 'अगर', mithai: 'मिठाई', burger: 'बर्गर', momos: 'मोमोज़', idli: 'इडली', chowmein: 'चाउमीन', samosa: 'समोसा', khichdi: 'खिचड़ी', paratha: 'पराठा', sandwich: 'सैंडविच', cake: 'केक',
 };
 
 export const missing = new Set(); // words with no Devanagari yet (checked by the e2e test)
@@ -197,10 +208,25 @@ export function speak(text, rate = 0.85, spoken = null) {
       const rest = () => { if (my === token) speakDevice(parts.slice(i).join(' '), rate, finish); else finish(); };
       urls[i].then((url) => {
         if (my !== token) return finish();
-        audio.onended = () => playFrom(i + 1);
-        audio.onerror = () => { neuralFail(); rest(); };
+        // Never get stuck on a clip: on a phone something else can take the audio (a call, another app, the
+        // recognizer) and then 'ended' never comes, and Bas Bolo would wait forever without listening again.
+        let moved = false, guard = null;
+        const next = () => { if (moved) return; moved = true; clearTimeout(guard); playFrom(i + 1); };
+        const arm = (ms) => { clearTimeout(guard); guard = setTimeout(() => { if (my === token) next(); else clearTimeout(guard); }, ms); };
+        audio.onended = next;
+        audio.onerror = () => { if (moved) return; moved = true; clearTimeout(guard); neuralFail(); rest(); };
+        audio.onloadedmetadata = () => {
+          const d = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 12;
+          arm(d * 1000 + 2500);
+        };
+        // paused by someone else (not by stop(), which changes the token): carry on once, else move on
+        audio.onpause = () => {
+          if (my !== token || moved || audio.ended) return;
+          setTimeout(() => { if (my === token && !moved && audio.paused && !audio.ended) audio.play().catch(next); }, 350);
+        };
+        arm(15000);
         audio.src = url;
-        audio.play().then(() => { neuralFails = 0; }).catch(rest);
+        audio.play().then(() => { neuralFails = 0; }).catch(() => { if (moved) return; moved = true; clearTimeout(guard); rest(); });
       }).catch(() => { neuralFail(); rest(); });
     };
     playFrom(0);
