@@ -58,7 +58,7 @@ const DICT = {
   swaad: 'स्वाद', syahi: 'स्याही', taaki: 'ताकि', tak: 'तक', tez: 'तेज़', thodi: 'थोड़ी', uske: 'उसके', wale: 'वाले',
   wali: 'वाली', woh: 'वो', yahin: 'यहीं', zaroorat: 'ज़रूरत', zyada: 'ज़्यादा',
   baad: 'बाद', badhiye: 'बढ़िए', brave: 'ब्रेव', chalti: 'चलती', der: 'देर', dukaanon: 'दुकानों', kam: 'कम', mile: 'मिले',
-  paaye: 'पाए', payment: 'पेमेंट', pehchaanne: 'पहचानने', sa: 'सा', service: 'सर्विस', soch: 'सोच', tab: 'तब', vikalp: 'विकल्प',
+  paaye: 'पाए', payment: 'पेमेंट', pehchaanne: 'पहचानने', sa: 'सा', service: 'सर्विस', settings: 'सेटिंग्स', dukaanein: 'दुकानें', karke: 'करके', khulengi: 'खुलेंगी', saste: 'सस्ते', mere: 'मेरे', hisaab: 'हिसाब', instamart: 'इंस्टामार्ट', gulaabi: 'गुलाबी', pal: 'पल', swiggy: 'स्विगी', kaunsa: 'कौनसा', lena: 'लेना', usi: 'उसी', di: 'दी', lage: 'लगे', dekhta: 'देखता', password: 'पासवर्ड', tomato: 'टोमैटो', desi: 'देसी', onion: 'अनियन', potato: 'पोटैटो', milk: 'मिल्क', fresh: 'फ्रेश', hybrid: 'हाइब्रिड', doosra: 'दूसरा', add: 'ऐड', view: 'व्यू', number: 'नंबर', asli: 'असली', chahta: 'चाहता', usme: 'उसमें', dikhana: 'दिखाना', aaiye: 'आइए', saamne: 'सामने', rahega: 'रहेगा', hare: 'हरे', list: 'लिस्ट', taiyaar: 'तैयार', doon: 'दूँ', bhejne: 'भेजने', send: 'सेंड', dabayenge: 'दबाएँगे', pata: 'पता', karein: 'करें', patte: 'पत्ते', kis: 'किस', bhasha: 'भाषा', karna: 'करना', chahenge: 'चाहेंगे', hindi: 'हिंदी', hinglish: 'हिंग्लिश', english: 'इंग्लिश', bulaaun: 'बुलाऊँ', dhanyavaad: 'धन्यवाद', umar: 'उमर', zaroori: 'ज़रूरी', chhodo: 'छोड़ो', keh: 'कह', saal: 'साल', atak: 'अटक', maangoon: 'माँगूँ', unka: 'उनका', ank: 'अंक', bol: 'बोल', shuru: 'शुरू', dabakar: 'दबाकर', chal: 'चल', likhkar: 'लिखकर', bhariye: 'भरिए', bhar: 'भर', sunne: 'सुनने', kahin: 'कहीं', parde: 'पर्दे', khaali: 'खाली', pachchees: 'पच्चीस', dhoondhta: 'ढूँढता', namoone: 'नमूने', piece: 'पीस', unhe: 'उन्हें', padhta: 'पढ़ता',soch: 'सोच', tab: 'तब', vikalp: 'विकल्प', contacts: 'कॉन्टैक्ट्स', dhoondhne: 'ढूँढने', agle: 'अगले', kaunse: 'कौनसे', teesra: 'तीसरा', hota: 'होता', dikhaunga: 'दिखाऊँगा', jaayegi: 'जाएगी', hara: 'हरा', raasta: 'रास्ता', dikhaun: 'दिखाऊँ', maps: 'मैप्स', ban: 'बन', start: 'स्टार्ट', batayega: 'बताएगा', kahan: 'कहाँ', jaana: 'जाना', jagah: 'जगह', india: 'इंडिया', gate: 'गेट', hospital: 'हॉस्पिटल', gaadi: 'गाड़ी', paidal: 'पैदल', metro: 'मेट्रो', bus: 'बस', helper: 'हेल्पर', lagaun: 'लगाऊँ', likha: 'लिखा',
   farak: 'फ़र्क', mangwaiye: 'मँगवाइए', milte: 'मिलते', pahunchati: 'पहुँचाती', sabzi: 'सब्ज़ी', teen: 'तीन', teeno: 'तीनों',
   dekhte: 'देखते', lenge: 'लेंगे', rehne: 'रहने', lete: 'लेते', chuniyega: 'चुनिएगा', baari: 'बारी', cheet: 'चीत', dhoondhiye: 'ढूँढिए', isme: 'इसमें', jaaye: 'जाए',
   time: 'टाइम', dabbe: 'डब्बे', kholoon: 'खोलूँ', taaza: 'ताज़ा', phal: 'फल',
@@ -112,7 +112,25 @@ const audio = new Audio();
 audio.preload = 'auto';
 const clips = new Map(); // key -> Promise<objectURL>
 
-const pct = (rate) => Math.round((rate - 1) * 80); // 0.85 -> -12%, 0.7 -> -24%
+// Swara is already calm; slowing her a lot makes her drag. 0.85 -> -6%, 0.78 (60+) -> -9%, 0.7 -> -12%
+const pct = (rate) => Math.round((rate - 1) * 40);
+
+// One clip per sentence: the first one plays while the rest are still being made, long answers never hit the
+// server's 400-character limit (which used to drop us to the robotic device voice), and sentence ends get a natural pause.
+export function chunks(dev) {
+  const parts = String(dev).split(/(?<=[.?!।])\s+/).map(x => x.trim()).filter(Boolean);
+  const out = [];
+  for (const p of parts) {
+    const last = out[out.length - 1];
+    if (last && (last.length < 28 || p.length < 12) && last.length + p.length < 220) out[out.length - 1] = `${last} ${p}`;
+    else out.push(p);
+  }
+  // a very long sentence: split at commas so each piece stays well under the limit
+  return out.flatMap(c => (c.length <= 300 ? [c] : c.split(/(?<=,)\s+/).reduce((acc, x) => {
+    if (acc.length && acc[acc.length - 1].length + x.length < 280) acc[acc.length - 1] += ` ${x}`; else acc.push(x);
+    return acc;
+  }, [])));
+}
 const keyOf = (dev, rate) => `${pct(rate)}|${dev}`;
 
 function fetchClip(dev, rate) {
@@ -135,7 +153,7 @@ function fetchClip(dev, rate) {
 // Warm up sentences we are about to need, so the first word plays without a wait.
 export function prefetch(texts, rate = 0.85) {
   if (neuralOff) return;
-  for (const t of texts) fetchClip(toDevanagari(t), rate).catch(() => {});
+  for (const t of texts) for (const c of chunks(toDevanagari(t))) fetchClip(c, rate).catch(() => {});
 }
 
 // Must run inside a tap, so phones allow audio later on.
@@ -169,13 +187,23 @@ export function speak(text, rate = 0.85, spoken = null) {
     finishCurrent = finish;
     const useDevice = () => { if (my === token) speakDevice(dev, rate, finish); else finish(); };
     if (neuralOff) return useDevice();
-    fetchClip(dev, rate).then((url) => {
+    const parts = chunks(dev);
+    const urls = parts.map(c => fetchClip(c, rate)); // all at once; played in order
+    urls.forEach(u => u.catch(() => {}));
+    const playFrom = (i) => {
       if (my !== token) return finish();
-      audio.onended = finish;
-      audio.onerror = () => { neuralFail(); useDevice(); };
-      audio.src = url;
-      audio.play().then(() => { neuralFails = 0; }).catch(() => useDevice());
-    }).catch(() => { neuralFail(); useDevice(); });
+      if (i >= parts.length) return finish();
+      // if Swara fails half way, say the rest with the device voice instead of stopping
+      const rest = () => { if (my === token) speakDevice(parts.slice(i).join(' '), rate, finish); else finish(); };
+      urls[i].then((url) => {
+        if (my !== token) return finish();
+        audio.onended = () => playFrom(i + 1);
+        audio.onerror = () => { neuralFail(); rest(); };
+        audio.src = url;
+        audio.play().then(() => { neuralFails = 0; }).catch(rest);
+      }).catch(() => { neuralFail(); rest(); });
+    };
+    playFrom(0);
   });
 }
 function neuralFail() { if (++neuralFails >= 2) neuralOff = true; }

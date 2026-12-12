@@ -121,7 +121,7 @@ export function withinBudget(cat, budget) {
 }
 
 /* ---------------- picking one of the shown options ---------------- */
-const ORD = [['pehli', 'pehla', 'pehle', 'pahli', 'pahla', 'first', 'ek number', 'पहली', 'पहला', 'पहले'], ['doosri', 'dusri', 'doosra', 'dusra', 'second', 'दूसरी', 'दूसरा'], ['teesri', 'tisri', 'teesra', 'third', 'तीसरी', 'तीसरा']];
+const ORD = [['pehli', 'pehla', 'pehle', 'pahli', 'pahla', 'first', 'ek number', 'पहली', 'पहला', 'पहले'], ['doosri', 'dusri', 'doosra', 'dusra', 'second', 'doosre', 'dusre', 'दूसरी', 'दूसरा', 'दूसरे'], ['teesri', 'tisri', 'teesra', 'tisra', 'teesre', 'tisre', 'third', 'तीसरी', 'तीसरा', 'तीसरे']];
 export function pickOption(text, options) {
   const n = normalize(text);
   const hits = new Set();
@@ -157,7 +157,7 @@ const HOW = ['kaise', 'kese', 'kaise karein', 'kaise karu', 'kaise kare', 'sikha
 const CONFIRMQ = ['ye wala', 'yeh wala', 'yahi', 'yehi', 'ye na', 'yeh na', 'wala na', 'wali na', 'isi', 'is par', 'ispe', 'is pe', 'yahan', 'wahi na', 'ye hai', 'ye button', 'यही', 'ये वाला', 'यह वाला', 'इस पर', 'वाला ना'];
 const DID = ['kar diya', 'kiya', 'kar liya', 'daba diya', 'dabaya', 'dab gaya', 'ho gaya', 'click kiya', 'kar di', 'dabaa diya', 'कर दिया', 'किया', 'दबा दिया', 'हो गया'];
 const WANT = ['chahiye', 'mangwa', 'mangwana', 'mangwani', 'mangana', 'kharid', 'lena', 'leni', 'order', 'चाहिए', 'मंगवा', 'खरीद', 'लेना'];
-const CALL = ['video call', 'videocall', 'video kol', 'vidio call', 'video call karni', 'call karni', 'call karna', 'call lagao', 'call laga do', 'phone lagao', 'phone karna', 'phone karni', 'baat karni', 'baat karna', 'baat karao', 'baat kara do', 'वीडियो कॉल', 'वीडियो काल', 'कॉल करनी', 'कॉल करना', 'फोन लगाओ', 'बात करनी', 'बात करना', 'बात कराओ'];
+const CALL = ['call karo', 'call kar do', 'call lagao', 'call milao', 'phone karo', 'phone kar do', 'phone milao', 'phone lagao', 'कॉल करो', 'कॉल लगाओ', 'फोन करो', 'फोन लगाओ', 'फ़ोन लगाओ', 'फोन मिलाओ', 'video call', 'videocall', 'video kol', 'vidio call', 'video call karni', 'call karni', 'call karna', 'call lagao', 'call laga do', 'phone lagao', 'phone karna', 'phone karni', 'baat karni', 'baat karna', 'baat karao', 'baat kara do', 'वीडियो कॉल', 'वीडियो काल', 'कॉल करनी', 'कॉल करना', 'फोन लगाओ', 'बात करनी', 'बात करना', 'बात कराओ'];
 const DO_IT = ['aap hi', 'aap khud', 'tum hi', 'aap kar do', 'khud kar do', 'आप ही', 'आप खुद'];
 
 /**

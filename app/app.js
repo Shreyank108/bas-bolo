@@ -5,13 +5,26 @@
 import * as B from './brain.js';
 import * as Voice from './voice.js';
 import * as N from './nlu.js';
+import * as RS from './realshop.js';
+import * as Calls from './calls.js';
+import * as Maps from './maps.js';
+import { runOnboarding, savedProfile } from './onboarding.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const body = document.body;
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const GREETING = 'Namaste ji! Aaj main aapki kya seva kar sakta hoon?';
+let GREETING = 'Namaste ji! Aaj main aapki kya seva kar sakta hoon?';
+// from the one-time welcome: name in the greeting; 60+ gets a slower voice and bigger letters
+function applyProfile(p) {
+  if (!p) return;
+  const nm = String(p.name || '').trim();
+  if (nm) GREETING = `Namaste ${/\bji$/i.test(nm) ? nm : `${nm} ji`}! Aaj main aapki kya seva kar sakta hoon?`;
+  S.slow = ['60 – 70', '70 se zyada'].includes(p.age);
+  body.classList.toggle('big', S.slow);
+  S.lang = p.lang || 'hindi';
+}
 
 const S = {
   stage: 'idle', gen: 0, lastSay: '', lastRate: 0.85, paused: false, fails: 0, silences: 0,
@@ -23,6 +36,7 @@ const S = {
 /* =================== listening =================== */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const IS_BRAVE = !!navigator.brave; // Brave ships the API but blocks Google's speech service
+const IS_NATIVE = !!window.BASBOLO_NATIVE; // the Android app: speech comes from Android (android/.../bb-native.js)
 let rec = null;
 function stopListening() {
   if (rec) { try { rec.abort(); } catch { /* already stopped */ } rec = null; }
@@ -95,6 +109,7 @@ async function say(text, { listen = true, rate = 0.85, show = null, speech = nul
     S.prefix = '';
   }
   text = text.replace(/\s+/g, ' ').trim();
+  if (S.slow) rate = Math.min(rate, 0.78);
   S.lastSay = text; S.lastRate = rate;
   caption(show || text); setStatus('');
   clearTimeout(S.idleTimer);
@@ -116,6 +131,7 @@ function onVoiceError(err) {
   if (err === 'aborted') return;
   if (err === 'no-speech') {
     if (S.stage === 'guide') return armIdle(); // inside the other app: give time, nudge later
+    if (S.stage === 'real') return realIdle();
     S.silences++;
     if (S.silences <= 1) return say('Main sun raha hoon, aaram se boliye.');
     S.silences = 0;
@@ -131,10 +147,15 @@ function onVoiceError(err) {
   }
   if (err === 'not-allowed' || err === 'service-not-allowed') {
     $('#kb').hidden = false;
-    return say('Mic ki ijazat nahi mili. Upar address bar mein mic ko allow kijiye.', { listen: false });
+    return say(IS_NATIVE ? 'Mic ki ijazat nahi mili. Mic dobara dabaiye aur allow kijiye, ya phone ki settings mein Bas Bolo ko mic ki ijazat dijiye.'
+      : 'Mic ki ijazat nahi mili. Upar address bar mein mic ko allow kijiye.', { listen: false });
   }
   if (err === 'audio-capture') return say('Phone ka mic nahi mil raha. Kya koi aur app mic use kar raha hai?', { listen: false });
-  if (err === 'unsupported') { $('#kb').hidden = false; return say('Is browser mein sunna nahi chalta. Kripya Chrome mein kholiye.', { listen: false }); }
+  if (err === 'unsupported') {
+    $('#kb').hidden = false;
+    return say(IS_NATIVE ? 'Is phone mein awaaz pehchaanne wali service nahi mili. Tab tak neeche likh kar aage badhiye.'
+      : 'Is browser mein sunna nahi chalta. Kripya Chrome mein kholiye.', { listen: false });
+  }
   setStatus(idleStatus());
 }
 
@@ -204,11 +225,18 @@ function applyAI(r, alts) {
   }
 }
 
-const STAGE_FOR_BRAIN = { idle: 'ask', ask: 'ask', who: 'who', qty: 'qty', budget: 'budget', options: 'options', confirm: 'confirm', guide: 'guide', done: 'ask' };
+const STAGE_FOR_BRAIN = { idle: 'ask', ask: 'ask', who: 'who', qty: 'qty', budget: 'budget', options: 'options', confirm: 'confirm', guide: 'guide', done: 'ask', callConfirm: 'guide', callWho: 'who', callPick: 'guide', calling: 'guide', mapWhere: 'who', mapConfirm: 'guide' };
 async function handle(alts) {
   if (S.stage === 'searching' || S.stage === 'opening') return;
   if (S.stage === 'idle') { body.classList.remove('idle'); S.stage = 'ask'; renderSuggest(); }
-  const u = B.interpret(alts, STAGE_FOR_BRAIN[S.stage] || 'ask', { options: S.options, category: S.cat?.id });
+  if (S.stage === 'calling') { // they came back and spoke: the call / route part is over
+    C.on = M.on = false; clearTimeout(C.timer); clearTimeout(M.timer);
+    try { Shop?.ring(''); } catch { /* app gone */ }
+    S.stage = 'done';
+  }
+  const real = S.stage === 'real';
+  const u = B.interpret(alts, real ? (R.phase === 'pick' ? 'options' : 'guide') : STAGE_FOR_BRAIN[S.stage] || 'ask',
+    { options: real ? R.list : S.options, category: S.cat?.id });
   if (u.type === 'blocked') return again('Maaf kijiye, is baat mein main madad nahi kar sakta.');
   if (u.type === 'secret') return again('Main PIN ya OTP kabhi nahi poochta. Ye kisi ko mat bataiye, mujhe bhi nahi.');
   if (u.type === 'pause') return pause();
@@ -216,8 +244,16 @@ async function handle(alts) {
     if (u.type === 'yes') return allowPerm();
     if (u.type === 'no') return denyPerm();
   }
+  if (S.stage === 'callConfirm') return callConfirmHear(u);
+  if (S.stage === 'callWho') return u.type === 'no' || u.type === 'quit' ? endChat() : realCall(alts, true);
+  if (S.stage === 'callPick') return callPickHear(u, alts);
+  if (S.stage === 'mapConfirm') return mapConfirmHear(u, alts);
+  if (S.stage === 'mapWhere') return u.type === 'no' || u.type === 'quit' ? endChat() : realRoute(alts, true);
+  if (canMaps() && ['idle', 'ask', 'done'].includes(S.stage) && !u.wants?.length && Maps.isRoute(alts)) { S.queue = []; return realRoute(alts); }
+  if (canRealCall() && (u.type === 'call' || Calls.isCall(alts)) && !['qty', 'budget', 'real'].includes(S.stage)) { S.queue = []; return realCall(alts); }
   if (u.wants?.length && changeMind(u) !== false) return;
   if (S.stage === 'guide') return guideHear(u);
+  if (real) return realHear(u, alts);
   if (u.type === 'call') { S.queue = []; return callFlow(u.person); }
   if (u.type === 'repeat') return say(S.lastSay, { rate: 0.7 });
   if (u.type === 'frustration') return again('Koi baat nahi, aaram se. Main yahin hoon.', 0.75);
@@ -287,6 +323,7 @@ function wantMany(wants) {
 // Leave whatever is on screen (even the other app) and go to the next thing, or back home.
 function leaveTo(prefix, next) {
   interrupt(); clearInterval(S.callTimer);
+  if (R.on) { realEnd(); Shop.back(); }
   S.step = null; S.hl = false; hideSpot();
   $('#float').hidden = true; $('#perm').hidden = true; S.permOpen = false;
   S.mode = 'assistant'; body.dataset.mode = 'assistant'; showHeard('');
@@ -361,7 +398,8 @@ function qtyHear(u) {
   return miss();
 }
 // Rule 1, "what we can do, we do": the same sabzi at three shops, cheapest first.
-async function compareShops(qty) {
+async function compareShops(qty, sample = false) {
+  if (!sample && realReady() !== 'no') { S.qty = qty; return realShop(sabziSpec(S.item, qty)); }
   S.qty = qty; S.stage = 'searching'; S.fails = 0;
   const item = S.item, line = { item, qty };
   renderSearching();
@@ -395,7 +433,8 @@ function fromWeb(res) {
   S.best = opts[res.best_index] || opts[0];
   return opts;
 }
-async function search(budget) {
+async function search(budget, sample = false) {
+  if (!sample && realReady() !== 'no') { S.budget = budget; return realShop(catSpec(S.cat, budget)); }
   S.budget = budget; S.stage = 'searching'; S.fails = 0;
   renderSearching();
   body.classList.add('thinking');
@@ -668,6 +707,527 @@ function wrongTap() {
   stuck();
 }
 
+/* =================== 5. the real shops: compare Blinkit / Zepto / Instamart, then guide with the haldi ring =================== */
+// Android app only. GuideService (an accessibility service) reads the shop's screen and draws the ring;
+// we decide what to say and which button to ring. Rule 2: the person taps every button themselves.
+// Rule 3: we stop before payment, and never look at a screen with a PIN/OTP/password box.
+// Without the app, the service, a shop app or internet, the sample shops (Jhatpat etc.) are the backup.
+const Shop = window.BasBoloShop || null;
+const R = { on: false, phase: null, list: [], pick: null, spec: null, askedGuide: false, pending: null, app: null, results: {}, compare: [] };
+let shopNow = null;
+const APPS = { blinkit: 'Blinkit', zepto: 'Zepto', instamart: 'Instamart' };
+const appLabel = (a) => APPS[a] || 'Blinkit';
+const ADD_WORD = { blinkit: "'ADD' button", zepto: 'gulaabi plus button', instamart: "'ADD' button" };
+const joinAnd = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} aur ${xs[xs.length - 1]}` : xs[0] || '');
+function shopApps() {
+  try { const st = JSON.parse(Shop.status()); return Object.keys(APPS).filter(a => st.apps?.[a]); } catch { return []; }
+}
+function realReady() {
+  if (!IS_NATIVE || !Shop || !navigator.onLine) return 'no';
+  let st = {};
+  try { st = JSON.parse(Shop.status()); } catch { /* old app */ }
+  if (!Object.keys(APPS).some(a => st.apps?.[a])) return 'no';
+  if (st.guide) return 'yes';
+  return R.askedGuide ? 'no' : 'needGuide';
+}
+const sabziSpec = (item, qty) => ({
+  id: item.id, emoji: item.emoji, label: N.lineText({ item, qty }), query: RS.SHOP_TERM[item.id] || item.name,
+  need: RS.needOf(item, qty), budget: null, fallback: () => compareShops(qty, true),
+});
+const catSpec = (cat, budget) => ({
+  id: cat.id, emoji: cat.emoji, label: cat.name, query: RS.SHOP_TERM[cat.id] || cat.search,
+  need: RS.needOf(null, 1), budget, fallback: () => search(budget, true),
+});
+const PHASE_HINT = {
+  comparing: 'Dukaanon mein asli daam dekh raha hoon…', recommend: 'Haan boliye, ya kisi aur dukaan ka naam',
+  opening: 'Dukaan khul rahi hai…', pick: 'Pehla ya doosra? Boliye, ya dabaiye.',
+  add: 'Peele gole wale button par dabaiye', cart: "Ab 'View cart' dabaiye",
+  login: 'Phone number aur OTP aap khud daaliye', done: 'Payment aap khud chuniye. PIN kabhi nahi.',
+};
+function renderReal() {
+  const sp = R.spec;
+  const head = `<div class="shop-head"><span class="want-ic">${esc(sp.emoji || '🛒')}</span><span><small>Aapki list</small><b>${esc(cap(sp.label))}</b></span></div>`;
+  if (R.phase === 'comparing' || R.phase === 'recommend') {
+    const best = R.compare[0]?.app;
+    const rows = Object.keys(R.results).concat(R.phase === 'comparing' && R.app && !(R.app in R.results) ? [R.app] : []).map((a) => {
+      const l = R.results[a];
+      const o = l?.[0];
+      const state = !(a in R.results) ? 'dekh raha hoon…' : o ? `${o.say} · ${o.packText}` : 'nahi mila';
+      return `<button class="shoprow${a === best ? ' best' : ''}" data-shop="${a}"><span class="mono" style="background:#1F2A6B14;color:#1F2A6B">${esc(appLabel(a)[0])}</span>
+        <span class="nm">${esc(appLabel(a))}<small>${esc(state)}</small></span>${a === best ? '<span class="tag">Sabse sasta</span>' : ''}<span class="amt">${o ? `₹${o.total}` : ''}</span></button>`;
+    }).join('');
+    return panel(`${head}<p class="opt-label">Asli daam · ${esc(joinAnd(shopApps().map(appLabel)))}</p>${rows}<p class="hint">${esc(PHASE_HINT[R.phase] || '')}</p>`);
+  }
+  const rows = R.list.map((o, i) => `<button class="shoprow${i === 0 ? ' best' : ''}${o === R.pick ? ' chosen' : ''}" data-real="${i}">
+      <span class="mono" style="background:#F2B7051f;color:#7A5B00">${i + 1}</span>
+      <span class="nm">${esc(o.say)}<small>${esc(o.packText)}</small></span>
+      ${i === 0 ? '<span class="tag">Sabse sasta</span>' : ''}<span class="amt">₹${o.total}</span></button>`).join('');
+  panel(`${head}<p class="opt-label">${esc(appLabel(R.app))} · asli daam</p>${rows}<p class="hint">${esc(PHASE_HINT[R.phase] || '')}</p>`);
+}
+const alive = (spec) => R.on && R.spec === spec && S.stage === 'real';
+function pollRefresh(test) { [2500, 5000, 8000, 11000].forEach(ms => setTimeout(() => { if (test()) Shop.refresh(); }, ms)); }
+
+// Rule 1, "what we can do, we do": the same thing in every shop app on the phone, then one honest suggestion.
+async function realShop(spec) {
+  const ready = realReady();
+  if (ready === 'no') return spec.fallback();
+  S.task = 'shop'; S.fails = 0; S.chosen = null;
+  if (ready === 'needGuide') {
+    // once: ask for the accessibility permission; GuideService tells us (bb-guide) when it is on, or not
+    R.askedGuide = true; R.pending = spec; S.stage = 'opening';
+    R.spec = spec; R.list = []; R.phase = null; R.app = 'blinkit'; renderReal();
+    await say("Main aapke liye asli Blinkit aur Zepto mein daam dekhna chahta hoon, aur sahi button par peela gola dikhana. Iske liye ek baar ijazat chahiye. Agli screen par 'Bas Bolo: button dikhana' chalu kijiye, phir wapas aaiye.",
+      { listen: false, show: 'Dukaanon mein daam dekhne ke liye ek baar ijazat chahiye.' });
+    if (R.pending === spec) Shop.openGuideSettings();
+    return;
+  }
+  const apps = shopApps();
+  Object.assign(R, { on: true, spec, phase: 'comparing', app: null, results: {}, compare: [], list: [], pick: null, want: null, total: 0, lastQty: 0, sheet: null, said: {}, wrongAt: 0, nudges: 0 });
+  S.stage = 'real';
+  renderReal();
+  const names = joinAnd(apps.map(appLabel));
+  await say(apps.length > 1
+    ? `Ji zaroor. Main ${names} mein ${spec.label} ke daam dekhta hoon. Phone par dukaanein ek ek karke khulengi. Bas ek minute.`
+    : `Ji zaroor. Main ${names} mein ${spec.label} ke daam dekhta hoon. Bas ek minute.`,
+  { listen: false, show: `${names} mein daam dekh raha hoon…` });
+  for (const app of apps) {
+    if (!alive(spec)) return;
+    R.app = app; renderReal();
+    shopNow = null;
+    R.results[app] = Shop.open(app, spec.query) ? await waitShop(app, 14000) : null;
+    renderReal();
+  }
+  if (!alive(spec)) return;
+  Shop.back();
+  await wait(700);
+  if (alive(spec)) realRecommend();
+}
+// Resolves with the ranked products of `app` once its results are on screen, or null.
+function waitShop(app, ms) {
+  return new Promise((res) => {
+    const w = { app, tries: 0 };
+    w.done = (v) => { if (R.waiter !== w) return; R.waiter = null; clearTimeout(w.t); res(v); };
+    R.waiter = w;
+    w.t = setTimeout(() => w.done(null), ms);
+    pollRefresh(() => R.waiter === w);
+  });
+}
+function realRecommend() {
+  const sp = R.spec;
+  const got = Object.entries(R.results).filter(([, l]) => l?.length).map(([app, list]) => ({ app, o: list[0], list }));
+  if (!got.length) return realNoResults(true);
+  got.sort((a, b) => a.o.total - b.o.total);
+  R.compare = got; R.app = got[0].app; R.phase = 'recommend';
+  renderReal();
+  const best = got[0], name = appLabel(best.app);
+  const others = got.slice(1).map(g => `${appLabel(g.app)} par ${g.o.total}`);
+  const missing = Object.keys(R.results).filter(a => !got.some(g => g.app === a)).map(appLabel);
+  const tail = [others.length ? `${joinAnd(others)} rupaye.` : '', missing.length ? `${joinAnd(missing)} mein nahi mila.` : ''].filter(Boolean).join(' ');
+  const advice = got.length > 1 ? `Mere hisaab se aapko ${name} se order karna chahiye.` : '';
+  return say(`${name} par ${sp.label} sabse saste hain: ${best.o.say}, ${best.o.packText}, ${best.o.total} rupaye. ${tail} ${advice} Kya main ${name} se order karne mein aapki madad karoon?`,
+    { show: `${name} par sabse sasta: ₹${best.o.total}.${got[1] ? ` ${appLabel(got[1].app)}: ₹${got[1].o.total}.` : ''} Order mein madad karoon?` });
+}
+// "haan" (or another shop's name): open that shop and go straight to the product we found there
+async function realOrder(app) {
+  const g = R.compare.find(x => x.app === app);
+  if (!g) return;
+  const spec = R.spec;
+  Object.assign(R, { app, list: g.list.slice(0, 2), want: g.o, pick: null, phase: 'opening', said: {}, total: 0 });
+  renderReal();
+  await say(`Theek hai, ${appLabel(app)} kholta hoon.`, { listen: false });
+  if (!alive(spec)) return;
+  shopNow = null;
+  if (!Shop.open(app, spec.query)) return realNoResults();
+  clearTimeout(R.timer);
+  R.timer = setTimeout(() => realNoResults(), 15000);
+  pollRefresh(() => alive(spec) && R.phase === 'opening');
+}
+function realEnd() {
+  R.on = false; R.phase = null; R.waiter = null; clearTimeout(R.timer); clearTimeout(R.idle);
+  try { Shop?.ring(''); } catch { /* app gone */ }
+}
+async function realNoResults(everywhere = false) {
+  if (!R.on || !(R.phase === 'opening' || everywhere)) return;
+  const sp = R.spec, where = everywhere ? 'dukaanon' : appLabel(R.app);
+  realEnd(); Shop.back();
+  S.stage = 'searching';
+  await say(`Maaf kijiye, ${where} mein ${sp.label} abhi nahi dikh raha. Shayad internet dheema hai. Tab tak namoone ki dukaanon ke daam dikhata hoon.`, { listen: false });
+  sp.fallback();
+}
+
+function onShop(scr) {
+  shopNow = scr;
+  if (C.on && scr && (scr.app === 'whatsapp' || scr.app === 'dialer')) return onCallScreen(scr);
+  if (M.on && scr && scr.app === 'maps') return onMapScreen(scr);
+  if (!R.on || !scr || scr.app === 'whatsapp') return;
+  if (scr.screen === 'secure') {
+    Shop.ring('');
+    if (!R.said.secure) { R.said.secure = true; say('Is screen par main kuch nahi dekhta. PIN, OTP ya password sirf aap khud daaliye, kisi ko mat bataiye, mujhe bhi nahi.', { listen: false }); }
+    return;
+  }
+  if (R.phase === 'comparing') {
+    const w = R.waiter;
+    if (!w || scr.app !== w.app) return;
+    if (scr.screen === 'login') return w.done(null); // this shop wants a login first: skip it
+    if ((scr.screen === 'results' || scr.screen === 'sheet') && scr.products.length) {
+      const list = RS.rank(scr.products, { id: R.spec.id, need: R.spec.need, budget: R.spec.budget });
+      if (list.length) w.done(list); else if (++w.tries >= 3) w.done([]); // the list may still be loading
+    }
+    return;
+  }
+  if (R.app && scr.app !== R.app) return; // another app on screen: not the shop we are guiding in
+  if (scr.cart?.total) R.total = scr.cart.total;
+  if (scr.screen === 'payment') return realFinish('payment');
+  if (scr.screen === 'login' && !['login', 'done', 'recommend'].includes(R.phase)) {
+    R.phase = 'login'; Shop.ring(''); renderReal();
+    return say(`${appLabel(R.app)} pehle aapka phone number maang raha hai. Ye sirf ek baar hota hai. Number aur OTP aap khud daaliye, ya ghar mein kisi se madad lijiye. OTP main kabhi nahi padhta.`, { listen: false });
+  }
+  if (R.phase === 'opening' && (scr.screen === 'results' || scr.screen === 'sheet') && scr.products.length) return realResults(scr);
+  if (R.phase === 'add') return realAdd(scr);
+  if (R.phase === 'cart' && scr.screen === 'cart') return realFinish('cart');
+}
+
+function realResults(scr) {
+  const sp = R.spec;
+  const list = RS.rank(scr.products, { id: sp.id, need: sp.need, budget: sp.budget });
+  if (!list.length) {
+    if (R.said.none) return;
+    R.said.none = true; // the list may still be loading: wait for the next screen before giving up
+    return;
+  }
+  clearTimeout(R.timer);
+  const found = R.want && list.find(o => RS.same(o, R.want));
+  if (found) return realChoose(found); // the product we already compared
+  R.list = list.slice(0, 2); R.phase = 'pick';
+  renderReal();
+  const line = (o) => `${o.say}, ${o.packText}, ${o.total} rupaye`;
+  const [a, b] = R.list, name = appLabel(R.app);
+  if (!b) return say(`${name} par mil gaya: ${line(a)}. Kya yahi le lein?`, { show: `${name}: ${a.say}, ₹${a.total}. Le lein?` });
+  return say(`${name} par ${sp.label} ke liye sabse sasta: ${line(a)}. Doosra: ${line(b)}. Kaunsa lena hai? Pehla ya doosra?`,
+    { show: `Sabse sasta: ${a.say}, ₹${a.total}. Pehla ya doosra?` });
+}
+function realChoose(o) {
+  if (!o) return;
+  R.pick = o; R.phase = 'add'; R.lastQty = o.qty; R.sheet = null; R.nudges = 0;
+  S.chosen = { title: `${o.say} · ${o.packText}`, price: o.total };
+  renderReal();
+  Shop.ring(`${o.key}.add`);
+  const times = o.packs > 1 ? ` ${R.spec.label} ke liye ${o.packs} packet chahiye. Pehle ek baar dabaiye, phir main batata hoon.` : '';
+  const btn = ADD_WORD[R.app] || ADD_WORD.blinkit;
+  return say(`Theek hai, ${o.say}. ${appLabel(R.app)} mein iske ${btn} par peela gola dikh raha hai. Us par dabaiye.${times}`,
+    { show: `${o.say}: peele gole wale button par dabaiye.` });
+}
+function realAdd(scr) {
+  const o = R.pick;
+  if (scr.screen === 'sheet') {
+    // "2 options": Pack of 1 / Pack of 2. Ring the one that covers the need for the least money.
+    const v = RS.bestVariant(scr.products, R.spec.need);
+    if (!v) return;
+    if (!R.sheet || !RS.same(R.sheet, v)) {
+      R.sheet = v; R.lastQty = v.qty;
+      Shop.ring(`${v.key}.add`);
+      const n = v.packs > 1 ? ` Ise ${v.packs} baar dabana hai.` : '';
+      return say(`Yahan alag alag packet hain. ${RS.sizeSay(v.size)} wala ${v.price} rupaye ka sahi rahega. Uske 'ADD' par dabaiye.${n}`);
+    }
+    const cur = scr.products.find(p => RS.same(p, R.sheet));
+    if (!cur) return;
+    if (cur.key !== R.sheet.key) { R.sheet.key = cur.key; Shop.ring(`${cur.key}.add`); }
+    if (cur.inCart && cur.qty >= R.sheet.packs) {
+      if (R.said.sheetDone) return;
+      R.said.sheetDone = true; R.total = R.total || cur.price * cur.qty;
+      Shop.ring('');
+      return say(`${nextPraise()} Ho gaya. Ab is parde ke upar khaali jagah par dabaiye, ya phone ka peeche wala button.`);
+    }
+    if (cur.inCart && cur.qty > R.lastQty) { R.lastQty = cur.qty; return say(`${nextPraise()} Ek aur baar plus par dabaiye.`); }
+    return;
+  }
+  if (R.sheet && R.said.sheetDone) return realToCart(); // the sheet is closed and the packs are in
+  const cur = scr.products.find(p => RS.same(p, o));
+  if (!cur) return;
+  if (cur.key !== o.key) { o.key = cur.key; Shop.ring(`${cur.key}.add`); }
+  if (cur.inCart && cur.qty >= o.packs) return realToCart();
+  if (cur.inCart && cur.qty > R.lastQty) {
+    R.lastQty = cur.qty;
+    const left = o.packs - cur.qty;
+    return say(`${nextPraise()} Ab usi peele gole wale plus par ${left > 1 ? `${left} baar aur` : 'ek baar aur'} dabaiye.`);
+  }
+}
+function realToCart() {
+  R.phase = 'cart'; R.nudges = 0;
+  renderReal();
+  Shop.ring('cart');
+  return say(`${nextPraise()} ${cap(R.spec.label)} cart mein aa gaya. Ab neeche hare 'View cart' button par dabaiye.`,
+    { show: "Cart mein aa gaya! Ab 'View cart' dabaiye." });
+}
+async function realFinish(where) {
+  if (R.phase === 'done') return;
+  R.phase = 'done'; clearTimeout(R.timer); clearTimeout(R.idle);
+  Shop.ring('');
+  renderReal();
+  const total = R.total ? `, kul ${R.total} rupaye` : '';
+  const h = RS.profile().helper;
+  const wa = h?.number ? ` Kya main ${h.name || 'unhe'} ko WhatsApp par ye list taiyaar kar doon? Bhejne ke liye Send aap khud dabayenge.` : ' Wapas aane ke liye mujhe dabaiye.';
+  const lead = where === 'payment' ? 'Yahan payment ka kadam hai.' : `Bahut badhiya! Cart mein ${R.spec.label} aa gaya${total}. Ab sirf pata aur payment bacha hai.`;
+  await say(`${lead} Payment aap khud chuniye, Cash on Delivery ya UPI. Main PIN ya OTP kabhi nahi poochunga.${wa}`,
+    { listen: !!h?.number, show: `${where === 'payment' ? 'Payment' : 'Ab sirf pata aur payment'} aap khud chuniye. PIN kabhi nahi.${h?.number ? ` ${h.name || 'Helper'} ko WhatsApp karein?` : ''}` });
+}
+function realWhatsApp() {
+  const h = RS.profile().helper || {};
+  const text = RS.waText({ list: R.spec.label, shop: appLabel(R.app), total: R.total || R.pick?.total });
+  const sent = Shop?.whatsapp ? Shop.whatsapp(h.number, text) : !!window.open(RS.waLink(h.number, text) || '', '_blank');
+  realEnd();
+  S.stage = 'done';
+  if (!sent) return say('Maaf kijiye, WhatsApp nahi khul paaya.', { listen: false });
+  return say(`WhatsApp khul gaya, list likh di hai. Theek lage to neeche hare Send button ko aap khud dabaiye.`, { listen: false });
+}
+function realHear(u, alts) {
+  clearTimeout(R.idle); R.nudges = 0;
+  if (R.phase === 'recommend') {
+    const said = alts.join(' ').toLowerCase();
+    const named = [['instamart', /instamart|insta mart|swiggy|इंस्टा|स्विगी/], ['zepto', /zepto|zapto|jepto|ज़ेप्टो|जेप्टो|जैप्टो/], ['blinkit', /blinkit|blink it|blinket|ब्लिंकिट|ब्लिंकेट|ब्लैंकेट/]]
+      .find(([a, re]) => re.test(said) && R.compare.some(g => g.app === a));
+    if (named) return realOrder(named[0]);
+    if (u.type === 'yes' || u.type === 'did' || u.type === 'doIt') return realOrder(R.app);
+    if (u.type === 'no' || u.type === 'quit') return realQuit();
+    return say(`Kya main ${appLabel(R.app)} se order karne mein madad karoon? Haan ya nahi boliye.`);
+  }
+  if (R.phase === 'pick') {
+    const picked = alts.map(a => B.pickOption(a, R.list)).find(Boolean) || (u.type === 'choose' ? u.option : null);
+    if (picked) return realChoose(picked);
+    if (u.type === 'yes') return realChoose(R.list[0]);
+    if (u.type === 'no' || u.type === 'quit') return realQuit();
+    return say("Pehla ya doosra? Ya uska daam boliye, jaise 'pachchees wala'.");
+  }
+  if (R.phase === 'done') {
+    if (u.type === 'yes') return realWhatsApp();
+    if (u.type === 'no' || u.type === 'quit') { realEnd(); S.stage = 'done'; return say('Theek hai. Wapas aane ke liye mujhe dabaiye.', { listen: false }); }
+    return say('WhatsApp par list bhejoon? Haan ya nahi boliye.');
+  }
+  if (u.type === 'quit' || (u.type === 'no' && R.phase !== 'add')) return realQuit();
+  if (u.type === 'did') { Shop.refresh(); return say('Achha, dekh raha hoon.', { listen: true }); }
+  return realRepeat();
+}
+// "kahan hai?", "dikhao", silence: say the current instruction again, and make sure the ring is there
+function realRepeat(prefix = 'Koi baat nahi.') {
+  Shop.refresh();
+  if (R.phase === 'add') {
+    const k = R.sheet && !R.said.sheetDone ? R.sheet.key : R.pick.key;
+    Shop.ring(`${k}.add`);
+    return say(`${prefix} ${appLabel(R.app)} mein peela gola dekhiye. Uske andar wale button par dabaiye.`);
+  }
+  if (R.phase === 'cart') { Shop.ring('cart'); return say(`${prefix} Neeche hare patte par 'View cart' likha hai. Peele gole ke andar dabaiye.`); }
+  if (R.phase === 'opening' || R.phase === 'comparing') return say('Dukaan khul rahi hai, bas ek pal.', { listen: false });
+  return say(`${prefix} Bataiye, main kya karoon?`);
+}
+function realIdle() {
+  clearTimeout(R.idle);
+  if (!R.on || !['add', 'cart'].includes(R.phase)) return;
+  R.idle = setTimeout(() => {
+    if (!R.on || R.nudges >= 2) return;
+    R.nudges++;
+    realRepeat('Main yahin hoon.');
+  }, 9000);
+}
+function realQuit() {
+  realEnd(); Shop.back();
+  return leaveTo('Theek hai, rehne dete hain.', S.queue.shift() || null);
+}
+function onShopTap(t) {
+  if (M.on && t && (t.onTarget || t.key === 'start')) return routeStarted();
+  if (C.on && t && (t.onTarget || (t.key && t.key === (C.kind === 'video' ? 'video' : 'dial')))) return callStarted();
+  if (!R.on || !t) return;
+  // in the list: tapping a product's ADD themselves = choosing it
+  if (R.phase === 'pick' && /^p\d+(\.add)?$/.test(t.key || '')) {
+    const p = shopNow?.products.find(x => x.key === t.key.replace('.add', ''));
+    if (p) { interrupt(); const o = RS.asOption(p, R.spec.need); R.list = [o, ...R.list.filter(x => !RS.same(x, o))].slice(0, 2); return realChoose(o); }
+  }
+  if (t.onTarget || !['add', 'cart'].includes(R.phase)) return;
+  if (!t.key || Date.now() - R.wrongAt < 4000) return; // scrolling, or one slip: let it be
+  R.wrongAt = Date.now();
+  interrupt();
+  say('Ye nahi. Peele gole ke andar wale button par dabaiye.', { rate: 0.75 });
+}
+window.addEventListener('bb-shop', (e) => onShop(e.detail));
+window.addEventListener('bb-shoptap', (e) => onShopTap(e.detail));
+window.addEventListener('bb-guide', async (e) => {
+  const sp = R.pending;
+  if (!sp) return;
+  R.pending = null;
+  if (e.detail) { Shop.back(); await wait(700); return realShop(sp); }
+  S.stage = 'searching';
+  await say('Koi baat nahi. Tab tak namoone ki dukaanon ke daam dikhata hoon.', { listen: false });
+  sp.fallback();
+});
+
+/* =================== 6. real calls (Android app): WhatsApp video call, phone call =================== */
+// "Rahul ko video call karo", "beti ko phone lagao". We find the number (the helper from the welcome screens,
+// or the phone's contacts), read the last digits back, open WhatsApp / the phone app, and ring the call button.
+// The person presses it. Once the call starts we go quiet.
+const C = { on: false, kind: 'voice', person: null, matches: [], pending: null, ringed: false };
+const canRealCall = () => IS_NATIVE && !!Shop?.dial;
+const digitsSay = (d) => String(d).split('').join(' ');
+async function realCall(alts, nameOnly = false) {
+  const want = Calls.parseCall(alts);
+  if (nameOnly && C.kind) want.kind = C.kind; // "kisse?" -> "Rahul": keep the kind of call asked first
+  S.task = 'call'; S.fails = 0; C.kind = want.kind;
+  const h = RS.profile().helper || {};
+  let person = null;
+  if (h.number && want.relation && want.relation === h.relation) person = { name: h.name || h.relation, number: h.number };
+  if (!person && h.number && want.name && h.name && Calls.nameKey(want.name) === Calls.nameKey(h.name)) person = { name: h.name, number: h.number };
+  if (!person && (want.name || want.relation)) {
+    if (!Shop.contactsAllowed()) {
+      C.pending = alts; S.stage = 'opening';
+      await say('Phone ke contacts mein naam dhoondhne ke liye ek baar ijazat chahiye. Agle dabbe mein Allow dabaiye.', { listen: false });
+      if (C.pending === alts) Shop.askContacts();
+      return;
+    }
+    let list = [];
+    try { list = JSON.parse(Shop.contacts() || '[]'); } catch { /* none */ }
+    let m = Calls.matchContacts(want.name || want.relation, list);
+    if (!m.length && want.name && want.relation) m = Calls.matchContacts(want.relation, list); // saved as "Beta", "Papa"…
+    if (m.length === 1 || (m.length > 1 && m[0].score > m[1].score)) person = m[0];
+    else if (m.length > 1) {
+      C.matches = m.slice(0, 3); S.stage = 'callPick'; renderCallPick();
+      return say(`Contacts mein ${C.matches.length} naam mile: ${joinAnd(C.matches.map(c => c.name))}. Kaunse wale? Pehla, doosra ya teesra boliye.`,
+        { show: `${C.matches.length} naam mile. Kaunse wale?` });
+    }
+  }
+  if (!person) {
+    S.stage = 'callWho'; renderCallWho();
+    if (!want.name && !want.relation) return say('Zaroor. Kisse baat karni hai? Unka naam boliye.');
+    return say(`Maaf kijiye, ${want.name || want.relation} naam ka number contacts mein nahi mila. Naam ek baar phir boliye, jaise contacts mein likha hai.`);
+  }
+  return callConfirm(person);
+}
+function callConfirm(p) {
+  C.person = p; S.stage = 'callConfirm'; renderCallCard();
+  const last = Calls.lastDigits(p.number);
+  const how = C.kind === 'video' ? 'WhatsApp par video call' : 'phone';
+  return say(`${p.name} ko ${how} karoon? Unka number ${digitsSay(last)} par khatam hota hai.`,
+    { show: `${p.name} ko ${C.kind === 'video' ? 'video call' : 'phone'} karoon? Number …${last}` });
+}
+function callConfirmHear(u) {
+  if (u.type === 'yes' || u.type === 'did' || u.type === 'doIt') return startRealCall();
+  if (u.type === 'no' || u.type === 'quit') { S.stage = 'callWho'; renderCallWho(); return say('Theek hai. Kisse baat karni hai? Naam boliye.'); }
+  return say('Call lagaun? Haan ya nahi boliye.');
+}
+function callPickHear(u, alts) {
+  const opts = C.matches.map((c, i) => ({ ...c, id: `c${i}`, brand: c.name, price: -1 }));
+  const picked = alts.map(a => B.pickOption(a, opts)).find(Boolean)
+    || C.matches.find(c => alts.some(a => Calls.nameKey(a).length > 2 && Calls.nameKey(c.name).includes(Calls.nameKey(a).split(' ').pop())));
+  if (picked) return callConfirm(C.matches.find(c => c.name === picked.name) || picked);
+  if (u.type === 'no' || u.type === 'quit') return endChat();
+  return say('Pehla, doosra ya teesra? Ya poora naam boliye.');
+}
+async function startRealCall() {
+  const p = C.person;
+  C.ringed = false; S.stage = 'calling';
+  renderCallCard(true);
+  if (C.kind === 'video') {
+    await say('Theek hai, WhatsApp kholta hoon. Upar camera wala button dikhaunga.', { listen: false });
+    if (S.stage !== 'calling') return;
+    if (Shop.whatsapp(p.number, '')) { C.on = true; armCallTimeout(); return; }
+    C.kind = 'voice'; // no WhatsApp: a normal call instead
+  }
+  await say('Theek hai, phone ka app kholta hoon. Number likh diya hai. Neeche hara call button dabaiye.', { listen: false });
+  if (S.stage !== 'calling') return;
+  if (!Shop.dial(p.number)) return say('Maaf kijiye, phone ka app nahi khul paaya.', { listen: false });
+  C.on = true; armCallTimeout();
+}
+function armCallTimeout() {
+  clearTimeout(C.timer);
+  C.timer = setTimeout(() => { if (C.on) { C.on = false; Shop.ring(''); S.stage = 'done'; } }, 45000);
+}
+function onCallScreen(scr) {
+  const key = C.kind === 'video' ? 'video' : scr.app === 'dialer' ? 'dial' : 'voice';
+  if (C.ringed || !scr.buttons?.some(b => b.key === key)) return;
+  C.ringed = true;
+  Shop.ring(key);
+  if (C.kind === 'video') say('WhatsApp mein upar camera wale button par peela gola hai. Use dabaiye, video call lag jaayegi.', { listen: false });
+}
+function callStarted() {
+  C.on = false; clearTimeout(C.timer); Shop.ring('');
+  interrupt(); S.stage = 'done'; renderCallCard(true, true);
+  caption(`${C.person?.name || ''} ko call ja rahi hai…`.trim()); // quiet from here: they are on a call
+}
+function renderCallCard(going = false, started = false) {
+  const p = C.person;
+  if (!p) return;
+  panel(`<div class="done-card"><div class="tick" style="background:${C.kind === 'video' ? '#25D366' : '#1F2A6B'}"><svg class="ic"><use href="#i-${C.kind === 'video' ? 'video' : 'call'}"/></svg></div>
+    <h3>${esc(p.name)}</h3><p>${C.kind === 'video' ? 'WhatsApp video call' : 'Phone call'} · …${esc(Calls.lastDigits(p.number))}</p>
+    <div class="stats"><span>${started ? 'Call ja rahi hai…' : going ? 'Call ka button aap dabayenge' : "'Haan' boliye"}</span></div></div>`);
+}
+function renderCallWho() {
+  const h = RS.profile().helper;
+  panel(`<div class="want"><span class="want-ic">📞</span><b>${C.kind === 'video' ? 'Video call' : 'Call'}</b><small>Kisse baat karni hai? Naam boliye</small>
+    ${h?.number ? `<div class="chips"><button data-callhelper="1">${esc(h.name || h.relation)} <small>(${esc(h.relation || '')})</small></button></div>` : ''}</div>`);
+}
+function renderCallPick() {
+  panel(`<p class="opt-label">Kaunse wale?</p>${C.matches.map((c, i) => `<button class="shoprow" data-callpick="${i}"><span class="mono" style="background:#1F2A6B14;color:#1F2A6B">${i + 1}</span>
+    <span class="nm">${esc(c.name)}<small>…${esc(Calls.lastDigits(c.number))}</small></span></button>`).join('')}`);
+}
+window.addEventListener('bb-contacts', (e) => {
+  const alts = C.pending;
+  if (!alts) return;
+  C.pending = null;
+  if (e.detail) return realCall(alts);
+  S.stage = 'callWho'; renderCallWho();
+  say('Koi baat nahi. Contacts ke bina main sirf aapke helper ko call laga sakta hoon.', { listen: false });
+});
+
+/* =================== 7. directions (Android app): Google Maps =================== */
+// "India Gate jaana hai" -> we confirm the place, open Google Maps with the route ready, and ring Start.
+// Google Maps then speaks the way. The person presses Start.
+const M = { on: false, place: null, mode: 'drive', ringed: false };
+const canMaps = () => IS_NATIVE && !!Shop?.maps;
+const MODE_SAY = { drive: 'gaadi', walk: 'paidal', transit: 'bus ya metro' };
+function realRoute(alts, placeOnly = false) {
+  const r = Maps.parseRoute(placeOnly ? alts.map(a => `${a} jaana hai`) : alts);
+  if (!placeOnly) M.mode = r.mode;
+  S.task = 'map'; S.fails = 0;
+  if (!r.place) {
+    S.stage = 'mapWhere'; renderMap();
+    return say('Zaroor. Kahan jaana hai? Jagah ka naam boliye, jaise India Gate ya paas ka hospital.', { show: 'Kahan jaana hai?' });
+  }
+  M.place = r.place; S.stage = 'mapConfirm'; renderMap();
+  const where = r.place === 'Home' ? 'ghar' : r.place;
+  return say(`${where} ka raasta dikhaun? ${M.mode === 'drive' ? '' : MODE_SAY[M.mode] + ' wala. '}Haan ya nahi boliye.`, { show: `${where} ka raasta dikhaun?` });
+}
+function mapConfirmHear(u, alts) {
+  if (u.type === 'yes' || u.type === 'did' || u.type === 'doIt') return startRoute();
+  if (u.type === 'no' || u.type === 'quit') { S.stage = 'mapWhere'; renderMap(); return say('Theek hai. Kahan jaana hai? Jagah ka naam phir se boliye.'); }
+  const r = Maps.parseRoute(alts);
+  if (r.place && r.place !== M.place) return realRoute(alts);
+  return say('Raasta dikhaun? Haan ya nahi boliye.');
+}
+async function startRoute() {
+  M.ringed = false; S.stage = 'calling';
+  renderMap(true);
+  await say('Theek hai, Google Maps kholta hoon. Raasta ban jaaye to neeche Start button dikhaunga.', { listen: false });
+  if (S.stage !== 'calling') return;
+  if (!Shop.maps(M.place, M.mode)) { S.stage = 'done'; return say('Maaf kijiye, Google Maps nahi khul paaya.', { listen: false }); }
+  M.on = true;
+  clearTimeout(M.timer);
+  M.timer = setTimeout(() => { if (M.on) { M.on = false; Shop.ring(''); S.stage = 'done'; } }, 60000);
+}
+function onMapScreen(scr) {
+  if (M.ringed || !scr.buttons?.some(b => b.key === 'start')) return;
+  M.ringed = true;
+  Shop.ring('start');
+  say('Raasta taiyaar hai. Neeche Start button par peela gola hai. Use dabaiye, phir Google Maps bolkar raasta batayega.', { listen: false });
+}
+function routeStarted() {
+  M.on = false; clearTimeout(M.timer); Shop.ring('');
+  interrupt(); S.stage = 'done'; renderMap(true, true);
+  caption('Google Maps raasta bata raha hai…');
+}
+function renderMap(going = false, started = false) {
+  const where = M.place === 'Home' ? 'Ghar' : M.place;
+  panel(`<div class="done-card"><div class="tick" style="background:#1A73E8"><svg class="ic"><use href="#i-pin"/></svg></div>
+    <h3>${where ? esc(where) : 'Kahan jaana hai?'}</h3><p>Google Maps · ${esc(MODE_SAY[M.mode])}</p>
+    <div class="stats"><span>${started ? 'Raasta shuru…' : going ? 'Start ka button aap dabayenge' : where ? "'Haan' boliye" : 'Jagah ka naam boliye'}</span></div></div>`);
+}
+
 /* =================== spotlight + floating widget geometry =================== */
 function screenBox() {
   const sc = $('#screen'); const r = sc.getBoundingClientRect();
@@ -735,7 +1295,14 @@ const FLOWS = [
 const flowCards = () => `<div class="flows">${FLOWS.map((f, i) => `
   <button class="flow" data-flow="${i}"><span class="f-ic" style="background:${f.tint}">${f.icon}</span>
     <span class="f-tx"><b>${f.title}</b><small>“${f.say}”</small></span><svg class="ic"><use href="#i-arrow"/></svg></button>`).join('')}</div>`;
+function realFlowCards() {
+  const h = RS.profile().helper;
+  if (!canRealCall() || !h?.number) return;
+  const who = h.relation && h.relation !== 'Aur koi' ? h.relation : (h.name || 'Beta');
+  FLOWS[1] = { icon: '📹', title: `${who} ko video call`, say: `${who} ko video call karni hai`, tint: '#E8EEFB' };
+}
 function renderWelcome() {
+  realFlowCards();
   panel(`<div class="welcome"><h1>Namaste 🙏</h1><p>Mic dabaiye aur boliye. Ya inmein se ek chuniye:</p>${flowCards()}</div>`);
 }
 function renderSuggest() {
@@ -746,7 +1313,7 @@ function startFlow(i) {
   const f = FLOWS[i];
   Voice.unlock(); interrupt();
   if (S.stage === 'idle') body.classList.remove('idle');
-  if (['searching', 'opening', 'guide'].includes(S.stage)) return;
+  if (['searching', 'opening', 'guide', 'real', 'calling'].includes(S.stage)) return;
   S.stage = 'ask';
   showHeard(f.say);
   handle([f.say]);
@@ -951,8 +1518,16 @@ $('#bazaar').addEventListener('click', appTap, true);
 $('#chat').addEventListener('click', appTap, true);
 
 $('#panel').addEventListener('click', (e) => {
+  const rb = e.target.closest('[data-real]');
+  if (rb && S.stage === 'real' && R.phase === 'pick') { interrupt(); return realChoose(R.list[+rb.dataset.real]); }
+  const sb = e.target.closest('[data-shop]');
+  if (sb && S.stage === 'real' && R.phase === 'recommend' && R.compare.some(g => g.app === sb.dataset.shop)) { interrupt(); return realOrder(sb.dataset.shop); }
   const opt = e.target.closest('[data-opt]');
   if (opt && (S.stage === 'options' || S.stage === 'confirm')) { interrupt(); return choose(S.options.find(o => o.id === opt.dataset.opt), false); }
+  const ch = e.target.closest('[data-callhelper]');
+  if (ch && S.stage === 'callWho') { const h = RS.profile().helper; interrupt(); return callConfirm({ name: h.name || h.relation, number: h.number }); }
+  const cp = e.target.closest('[data-callpick]');
+  if (cp && S.stage === 'callPick') { interrupt(); return callConfirm(C.matches[+cp.dataset.callpick]); }
   const flow = e.target.closest('[data-flow]');
   if (flow) return startFlow(+flow.dataset.flow);
   const who = e.target.closest('[data-person]');
@@ -1005,6 +1580,21 @@ const GUIDE_LINES = [
 ];
 body.classList.add('idle');
 renderWelcome();
+{
+  const prof = savedProfile();
+  if (prof?.done) { applyProfile(prof); Shop?.onboarded?.(); }
+  else {
+    runOnboarding($('#screen'), {
+      listen: listenOnce, speak: (t, r) => speak(t, r),
+      stop: () => { stopListening(); Voice.stop(); body.classList.remove('speaking'); },
+      unlock: () => Voice.unlock(), native: IS_NATIVE,
+    }).then((p) => {
+      applyProfile(p); Shop?.onboarded?.();
+      setStatus(idleStatus());
+      if (!p.skipped) { body.classList.remove('idle'); S.stage = 'ask'; renderSuggest(); say(GREETING); }
+    });
+  }
+}
 setStatus(idleStatus());
 caption('');
 Voice.prefetch([GREETING, 'Main sun raha hoon, aaram se boliye.', 'Theek hai, copy. Kitne rupaye tak ki dekhoon?',
@@ -1023,4 +1613,4 @@ tick(); setInterval(tick, 20000);
 })();
 
 // for automated tests
-window.__basbolo = { S, handle, missingWords: () => [...Voice.missing] };
+window.__basbolo = { S, R, C, M, handle, onShop, missingWords: () => [...Voice.missing] };
