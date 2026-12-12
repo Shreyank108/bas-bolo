@@ -71,7 +71,9 @@ final class ShopBridge {
         } else if ("instamart".equals(app) && INSTAMART_SEARCH != null) {
             i = new Intent(Intent.ACTION_VIEW, Uri.parse(INSTAMART_SEARCH + q)).setPackage(SWIGGY);
         } else return false;
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // CLEAR_TASK: if the shop was left on an old screen (cart, checkout), it would just come back to that screen
+        // and ignore our search link. Start it fresh; the cart itself is kept by the shop's account.
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         try { act.startActivity(i); return true; }
         catch (RuntimeException e) {
             // no search link: at least open the app, and type the search there
@@ -91,7 +93,7 @@ final class ShopBridge {
         String q = Uri.encode(dish == null ? "" : dish.trim());
         String pkg = "zomato".equals(app) ? ZOMATO : SWIGGY;
         Uri link = "zomato".equals(app) ? Uri.parse("zomato://search") : Uri.parse(q.isEmpty() ? "swiggy://explore" : "swiggy://explore?query=" + q);
-        Intent i = new Intent(Intent.ACTION_VIEW, link).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent i = new Intent(Intent.ACTION_VIEW, link).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK); // fresh, see open()
         try { act.startActivity(i); return true; }
         catch (RuntimeException e) {
             Intent launch = act.getPackageManager().getLaunchIntentForPackage(pkg);

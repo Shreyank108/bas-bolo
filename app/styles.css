@@ -281,10 +281,10 @@ body.big .t-tx b { font-size: 19px; }
 .shoprow:nth-of-type(2) { animation-delay: .08s; } .shoprow:nth-of-type(3) { animation-delay: .16s; }
 .shoprow:active { transform: scale(.98); }
 .shoprow .mono { width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; font-size: 22px; font-weight: 800; flex: none; }
-.shoprow .nm { display: flex; flex-direction: column; font-size: 19px; font-weight: 700; line-height: 1.2; }
-.shoprow .nm small { font-size: 13px; font-weight: 600; color: var(--ink-3); margin-top: 2px; white-space: nowrap; }
-.shoprow .amt { margin-left: auto; font-size: 26px; font-weight: 800; }
-.shoprow .tag { font-size: 12px; font-weight: 800; color: #fff; background: var(--haan); padding: 3px 9px; border-radius: 99px; white-space: nowrap; }
+.shoprow .nm { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; font-size: 19px; font-weight: 700; line-height: 1.2; }
+.shoprow .nm small { font-size: 13px; font-weight: 600; color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shoprow .amt { margin-left: auto; flex-shrink: 0; font-size: 26px; font-weight: 800; }
+.shoprow .tag { font-size: 12px; font-weight: 800; color: #fff; background: var(--haan); padding: 3px 9px; border-radius: 99px; white-space: nowrap; flex-shrink: 0; }
 .shoprow.best { box-shadow: inset 0 0 0 2.5px var(--haan), var(--sh-1); }
 .shoprow.best .amt { color: var(--haan); }
 .shoprow.chosen { box-shadow: inset 0 0 0 2.5px var(--neel), var(--sh-1); }
@@ -623,3 +623,11 @@ body[data-mode="app"][data-chat="call"][data-app="chat"] .statusbar { color: #ff
 .onb-link { min-height: 48px; font-size: 17px; font-weight: 600; color: var(--o-ink); text-decoration: underline; }
 .onb button:focus-visible { outline: 3px solid var(--o-acc); outline-offset: 2px; }
 body.big { font-size: 20px; }
+
+/* change name / age / emergency contact */
+.edit-card { text-align: left; }
+.edit-card h3 { margin-bottom: 8px; }
+.edit-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 12px; border-radius: 12px; }
+.edit-row small { color: var(--ink-3); font-size: 14px; font-weight: 600; }
+.edit-row b { font-size: 18px; text-align: right; overflow-wrap: anywhere; }
+.edit-row.on { background: var(--haan-soft, #FFF4D6); box-shadow: inset 0 0 0 2px var(--haldi, #F2B705); }

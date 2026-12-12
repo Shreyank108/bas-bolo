@@ -163,7 +163,7 @@ public class MainActivity extends Activity {
         guideDialog = new android.app.AlertDialog.Builder(this)
                 .setTitle("Sahi button par peela gola dikhane ki ijazat")
                 .setMessage("Taaki main WhatsApp, phone, Google Maps, Blinkit aur Zepto mein sahi button par peela gola dikha sakoon aur daam padh kar suna sakoon.\n\n"
-                        + "Main sirf in apps ki screen dekhta hoon. Aapki jagah kuch nahi dabata (sirf aapke kehne par internet chalu karta hoon), payment nahi karta, PIN ya OTP nahi padhta.\n\n"
+                        + "Main sirf in apps ki screen dekhti hoon. Aapki jagah kuch nahi dabati (sirf aapke kehne par internet chalu karti hoon), payment nahi karti, PIN ya OTP nahi padhti.\n\n"
                         + "Agli screen par 'Bas Bolo: button dikhana' dhoondhiye (kabhi 'Downloaded apps' ke andar hota hai), use on kijiye, phir wapas aaiye.")
                 .setPositiveButton("Ijazat dein", (d, w) -> {
                     try { startActivityForResult(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), REQ_GUIDE); }
@@ -228,6 +228,9 @@ public class MainActivity extends Activity {
         onScreen = true;
         voice.foreground = true;
         if (BasBoloService.instance != null) BasBoloService.instance.hideBubble();
+        // The guide service cannot see our own screen (privacy: it only watches the shop apps), so hide its ring
+        // here; it comes back by itself when they return to the shop / WhatsApp and the ring is still wanted.
+        if (GuideService.instance != null) GuideService.instance.hideWhileAway();
         if (hasMic()) BasBoloService.start(this); // (re)start while on screen: Android 14+ only allows that then
     }
 

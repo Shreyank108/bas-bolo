@@ -390,7 +390,10 @@ final class NativeVoice {
         // Never leave the Google app's online recognizer this way: an empty answer there really means noise.
         ComponentName now = engine < engines.size() ? engines.get(engine) : null;
         if (now != null && "com.google.android.googlequicksearchbox".equals(now.getPackageName())) return false;
-        if (++deafInARow < 2 || engine >= engines.size() || !foreground && engine + 1 >= engines.size()) return false;
+        // Never escalate to the popup this way: an empty answer twice is usually room noise or the TV, and the
+        // popup covers the whole screen (on OnePlus it is even invisible and swallows every tap). The popup is
+        // only for real engine errors (no Hindi pack, broken service), handled in onError.
+        if (++deafInARow < 2 || engine + 1 >= engines.size()) return false;
         nextEngine(id, "heard a voice but understood nothing, twice");
         return true;
     }

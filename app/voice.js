@@ -35,7 +35,7 @@ const DICT = {
   samajh: 'समझ', sasta: 'सस्ता', sava: 'सवा', se: 'से', set: 'सेट', shabaash: 'शाबाश', shor: 'शोर', sirf: 'सिर्फ़',
   store: 'स्टोर', sun: 'सुन', sunna: 'सुनना', suresh: 'सुरेश', tamatar: 'टमाटर', tasveer: 'तस्वीर',
   tayyar: 'तैयार', tha: 'था', thaile: 'थैले', theek: 'ठीक', thoda: 'थोड़ा', to: 'तो', upar: 'ऊपर', upi: 'यूपीआई',
-  us: 'उस', use: 'यूज़', uska: 'उसका', uski: 'उसकी', video: 'वीडियो', wahan: 'वहाँ', wala: 'वाला', walon: 'वालों',
+  us: 'उस', use: 'उसे', uska: 'उसका', uski: 'उसकी', video: 'वीडियो', wahan: 'वहाँ', wala: 'वाला', walon: 'वालों',
   wahi: 'वही', wapas: 'वापस', whatsapp: 'व्हाट्सऐप', ya: 'या', yaad: 'याद', yahan: 'यहाँ', ye: 'ये', yeh: 'यह', zaroor: 'ज़रूर',
   zepto: 'ज़ेप्टो',
   // shopping conversation + guide
@@ -73,6 +73,11 @@ const DICT = {
   shri: 'श्री', hanuman: 'हनुमान', krishna: 'कृष्ण', shiv: 'शिव', ram: 'राम', ganesh: 'गणेश', durga: 'दुर्गा', maa: 'माँ',
   sai: 'साईं', baba: 'बाबा', lakshmi: 'लक्ष्मी', lata: 'लता', mangeshkar: 'मंगेशकर', kishore: 'किशोर', kumar: 'कुमार',
   mohammed: 'मोहम्मद', rafi: 'रफ़ी', band: 'बंद', kahein: 'कहें', wi: 'वाई', fi: 'फ़ाई', mobile: 'मोबाइल', data: 'डेटा',
+  // Bas Bolo speaks as a woman: feminine first-person forms
+  bulati: 'बुलाती', bulaungi: 'बुलाऊँगी', badalna: 'बदलना', badal: 'बदल', badla: 'बदला', maangti: 'माँगती', maangungi: 'माँगूँगी', kiska: 'किसका', rakhun: 'रखूँ', rakhni: 'रखनी', hone: 'होने', chahein: 'चाहें', keyboard: 'कीबोर्ड', save: 'सेव',
+  ne: 'ने', uthaya: 'उठाया', paayi: 'पाई', daalne: 'डालने', sakti: 'सकती', karti: 'करती', deti: 'देती', batati: 'बताती', dekhti: 'देखती', chahti: 'चाहती', kholti: 'खोलती',
+  sikhati: 'सिखाती', dhoondhti: 'ढूँढती', dikhati: 'दिखाती', poochti: 'पूछती', padhti: 'पढ़ती', dabati: 'दबाती',
+  poochungi: 'पूछूँगी', dikhaungi: 'दिखाऊँगी', badhungi: 'बढ़ूँगी', rahungi: 'रहूँगी', jaungi: 'जाऊँगी', karungi: 'करूँगी', bataungi: 'बताऊँगी',
   aate: 'आते', badhunga: 'बढ़ूँगा', shayad: 'शायद', signal: 'सिग्नल', kamzor: 'कमज़ोर',
   ghabraiye: 'घबराइए', lagaoon: 'लगाऊँ', emergency: 'इमरजेंसी', message: 'मैसेज', bhejoon: 'भेजूँ', chala: 'चला', jaayega: 'जाएगा',
   laga: 'लगा', paneer: 'पनीर', kaise: 'कैसे', banate: 'बनाते', sunaao: 'सुनाओ', shreyank: 'श्रेयांक',

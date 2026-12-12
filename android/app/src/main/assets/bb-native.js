@@ -104,6 +104,8 @@
     // the shop on screen (Blinkit/Zepto), read by GuideService; app.js listens for these
     shop: function (s) { window.dispatchEvent(new CustomEvent('bb-shop', { detail: s })); },
     shopTap: function (t) { window.dispatchEvent(new CustomEvent('bb-shoptap', { detail: t })); },
+    callUp: function (app) { window.dispatchEvent(new CustomEvent('bb-callup', { detail: app })); },
+    callDown: function (r) { window.dispatchEvent(new CustomEvent('bb-calldown', { detail: r })); },
     contactsPerm: function (ok) { window.dispatchEvent(new CustomEvent('bb-contacts', { detail: !!ok })); },
     guideChanged: function (on) { window.dispatchEvent(new CustomEvent('bb-guide', { detail: !!on })); },
     showMe: function () { window.dispatchEvent(new CustomEvent('bb-showme')); },

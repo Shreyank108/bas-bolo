@@ -185,8 +185,8 @@ public class BasBoloService extends Service {
 
     private void render() {
         String text = said;
-        if (listening) text = (text.isEmpty() ? "" : text + "\n") + "🎤 Sun raha hoon… boliye";
-        else if (thinking) text = (text.isEmpty() ? "" : text + "\n") + "Soch raha hoon…";
+        if (listening) text = (text.isEmpty() ? "" : text + "\n") + "🎤 Sun rahi hoon… boliye";
+        else if (thinking) text = (text.isEmpty() ? "" : text + "\n") + "Soch rahi hoon…";
         if (!heard.isEmpty() && !listening) text = "“" + heard + "”\n" + text;
         caption.setText(text);
         caption.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);

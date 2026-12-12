@@ -3,6 +3,7 @@ package app.basbolo;
 import android.accessibilityservice.AccessibilityService;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import java.util.List;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -56,6 +57,7 @@ public class GuideService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_CLICKED) onClicked(e);
+        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) watchCall(e);
         main.removeCallbacks(snap);
         main.postDelayed(snap, 250);
     }
@@ -81,8 +83,10 @@ public class GuideService extends AccessibilityService {
         try { root = getRootInActiveWindow(); } catch (RuntimeException e) { root = null; }
         if (root == null) return;
         CharSequence pkg = root.getPackageName();
-        if (pkg == null || "app.basbolo".contentEquals(pkg)) { lastJson = ""; return; } // our own screens: nothing to read; send the shop again on return
-        if (isSettings(pkg.toString())) { tryNetToggle(root); return; } // settings: only the Wi-Fi / data switch, nothing is read or sent
+        if (pkg == null || "app.basbolo".contentEquals(pkg)) { // our own screens: nothing to read; send the shop again on return
+            lastJson = ""; forgetScreen(); return;
+        }
+        if (isSettings(pkg.toString())) { forgetScreen(); tryNetToggle(root); return; } // settings: only the Wi-Fi / data switch, nothing is read or sent
         last = ShopScreen.read(root, getResources().getDisplayMetrics().heightPixels);
         String json = last.json();
         if (!json.equals(lastJson)) {
@@ -94,9 +98,70 @@ public class GuideService extends AccessibilityService {
         if (s != null) s.avoid(ringKey == null || last == null ? null : last.rect(ringKey));
     }
 
+    /**
+     * WhatsApp's call screen opened (com.whatsapp.calling.ui.VoipActivityV2): the call is really on its way. Told by the
+     * window's class, not a button label, so it works in any language and does not depend on catching the tap.
+     */
+    private boolean inCall;
+    private void watchCall(AccessibilityEvent e) {
+        CharSequence pkg = e.getPackageName(), cls = e.getClassName();
+        if (pkg == null || cls == null || !"com.whatsapp".contentEquals(pkg)) return;
+        String c = cls.toString();
+        if (!c.startsWith("com.whatsapp")) return; // a dialog or a plain view, not a screen change
+        boolean call = c.contains(".calling.") || c.contains("Voip");
+        if (call && !inCall) { inCall = true; emit("callUp", "\"whatsapp\""); }
+        else if (!call && inCall) {
+            inCall = false;
+            main.postDelayed(this::readCallResult, 900); // the chat redraws with the new "Video call · …" entry first
+        }
+    }
+
+    /**
+     * The call screen closed. WhatsApp writes the result into the chat: "Video call · No answer" or "Video call · 9 secs".
+     * The bottom-most such entry is this call. A duration means they talked; anything else means nobody picked up.
+     * (During a video call WhatsApp hides its timer, so this is the reliable moment to tell.)
+     */
+    private void readCallResult() {
+        String status = "";
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root != null && root.getPackageName() != null && "com.whatsapp".contentEquals(root.getPackageName())) {
+                List<AccessibilityNodeInfo> subs = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/call_log_subtitle");
+                int lowest = -1;
+                Rect r = new Rect();
+                for (AccessibilityNodeInfo n : subs) {
+                    n.getBoundsInScreen(r);
+                    if (r.top > lowest && n.getText() != null) { lowest = r.top; status = n.getText().toString(); }
+                }
+            }
+        } catch (RuntimeException ignored) { }
+        String talked = status.isEmpty() ? "null"
+                : status.matches("(?is).*\\d+\\s*(sec|min|hr|hour|सेकंड|मिनट|घंटे).*") ? "true" : "false";
+        try { emit("callDown", new org.json.JSONObject().put("status", status).put("talked", talked).toString()); }
+        catch (org.json.JSONException ignored) { }
+    }
+
+    /** Bas Bolo itself came to the front (this service never sees our own screen). */
+    void hideWhileAway() { main.post(this::forgetScreen); }
+
+    /** Left the shop / WhatsApp: the ring must not stay floating over another app at the old button's place. */
+    private void forgetScreen() {
+        last = null;
+        if (ring != null) ring.show(null);
+    }
+
     private void placeRing() {
         if (ring == null) return;
         Rect r = ringKey == null || last == null || last.secure ? null : last.rect(ringKey);
+        // Safety net: a ring is around ONE button. A ring around a big part of the screen means we picked a container,
+        // not a button (12 Dec: the whole Blinkit checkout got circled). Showing it would only confuse, so never draw it.
+        if (r != null) {
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            long area = (long) r.width() * r.height(), screen = (long) dm.widthPixels * dm.heightPixels;
+            if (r.height() > dm.heightPixels * 0.35 || area > screen / 4) {
+                r = null;
+            }
+        }
         ring.show(r);
     }
 

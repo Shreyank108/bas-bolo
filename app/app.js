@@ -10,20 +10,21 @@ import * as Calls from './calls.js';
 import * as Maps from './maps.js';
 import * as Md from './media.js';
 import { runOnboarding, savedProfile } from './onboarding.js';
+import * as Ob from './onboarding.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const body = document.body;
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-let GREETING = 'Namaste ji! Aaj main aapki kya seva kar sakta hoon?';
+let GREETING = 'Namaste ji! Aaj main aapki kya seva kar sakti hoon?';
 // from the one-time welcome: name in the greeting; 60+ gets a slower voice and bigger letters
 function applyProfile(p) {
   if (!p) return;
   const nm = String(p.name || '').trim();
   // "Kamla ji", "आयुषा जी": the respect word in the same script as the name
   S.name = !nm ? '' : /(\bji|जी)$/i.test(nm) ? nm : /[\u0900-\u097F]/.test(nm) ? `${nm} जी` : `${nm} ji`;
-  if (nm) GREETING = `Namaste ${S.name}! Aaj main aapki kya seva kar sakta hoon?`;
+  if (nm) GREETING = `Namaste ${S.name}! Aaj main aapki kya seva kar sakti hoon?`;
   S.slow = ['60 – 70', '70 se zyada'].includes(p.age);
   body.classList.toggle('big', S.slow);
   S.lang = p.lang || 'hindi';
@@ -83,7 +84,7 @@ function startBarge(spoken) {
         b.hit = true;
         Voice.stop(); // stop mid-sentence, like a person who hears "ruko"
         body.classList.remove('speaking'); body.classList.add('listening');
-        setStatus('Sun raha hoon… boliye');
+        setStatus('Sun rahi hoon… boliye');
       }
       if (b.hit && latest) showHeard(Md.stripEcho(latest, b.spoken), !finalAlts);
     };
@@ -126,7 +127,7 @@ function listenOnce() {
       else if (interim) resolve({ alts: [interim] });
       else resolve({ error: error || 'no-speech' });
     };
-    try { r.start(); body.classList.add('listening'); setStatus('Sun raha hoon… boliye'); }
+    try { r.start(); body.classList.add('listening'); setStatus('Sun rahi hoon… boliye'); }
     catch { resolve({ error: 'start' }); }
   });
 }
@@ -158,7 +159,11 @@ function caption(text) {
   el.textContent = cap(text);
   restartAnim(S.mode === 'app' ? $('.float-card') : el);
 }
+// They said a PIN / OTP out loud: never show (or log) its digits, someone may be looking at the phone
+const SECRET_WORD = /\b(otp|pin|password|passcode|cvv|upi)\b|ओटीपी|पिन|पासवर्ड|पासकोड/i;
+const maskSecret = (t) => (t && SECRET_WORD.test(t) ? String(t).replace(/\d[\d\s-]{2,}\d/g, '••••') : t);
 function showHeard(text, interim = false) {
+  text = maskSecret(text);
   if (S.mode === 'app') { const h = $('#floatHeard'); h.hidden = !text; h.textContent = text || ''; return; }
   const h = $('#heard'); h.hidden = !text; h.textContent = text || ''; h.classList.toggle('interim', interim);
 }
@@ -178,7 +183,7 @@ async function say(text, { listen = true, rate = 0.85, show = null, speech = nul
   }
   text = text.replace(/\s+/g, ' ').trim();
   if (S.slow) rate = Math.min(rate, 0.78);
-  S.lastSay = text; S.lastRate = rate;
+  S.lastSay = text; S.lastRate = rate; S.lastSayAt = Date.now();
   caption(show || text); setStatus('');
   clearTimeout(S.idleTimer);
   // only a question can be interrupted: a "listen: false" line is part of something already happening
@@ -214,7 +219,7 @@ function onVoiceError(err) {
     if (S.stage === 'recipe') return setStatus("Agla step: 'aage' boliye, ya mic dabaiye"); // cooking: no nagging
     if (S.stage === 'videos' || S.stage === 'musicWho') return setStatus(idleStatus());
     S.silences++;
-    if (S.silences <= 1) return say('Main sun raha hoon, aaram se boliye.');
+    if (S.silences <= 1) return say('Main sun rahi hoon, aaram se boliye.');
     S.silences = 0;
     return say('Jab tayyar hon, mic dabaiye aur boliye.', { listen: false });
   }
@@ -225,14 +230,14 @@ function onVoiceError(err) {
     S.netRetried = false;
     $('#kb').hidden = false;
     if (S.stage === 'ask' || S.stage === 'idle') showCats();
-    return say(`Awaaz pehchaanne wali service se jud nahi paaya.${IS_BRAVE ? ' Brave mein ye nahi chalti, kripya Google Chrome mein kholiye.' : ''} Tab tak screen par dabaakar ya neeche likh kar aage badhiye.`, { listen: false });
+    return say(`Awaaz pehchaanne wali service se jud nahi paayi.${IS_BRAVE ? ' Brave mein ye nahi chalti, kripya Google Chrome mein kholiye.' : ''} Tab tak screen par dabaakar ya neeche likh kar aage badhiye.`, { listen: false });
   }
   if (err === 'not-allowed' || err === 'service-not-allowed') {
     $('#kb').hidden = false;
     return say(IS_NATIVE ? 'Mic ki ijazat nahi mili. Mic dobara dabaiye aur allow kijiye, ya phone ki settings mein Bas Bolo ko mic ki ijazat dijiye.'
       : 'Mic ki ijazat nahi mili. Upar address bar mein mic ko allow kijiye.', { listen: false });
   }
-  if (err === 'audio-capture') return say('Phone ka mic nahi mil raha. Kya koi aur app mic use kar raha hai?', { listen: false });
+  if (err === 'audio-capture') return say('Phone ka mic nahi mil raha. Kya koi aur app mic chala raha hai?', { listen: false });
   if (err === 'unsupported') {
     $('#kb').hidden = false;
     return say(IS_NATIVE ? 'Is phone mein awaaz pehchaanne wali service nahi mili. Tab tak neeche likh kar aage badhiye.'
@@ -257,7 +262,7 @@ async function ai(op, payload, ms = 15000) {
 const brief = (o) => ({ id: o.id, brand: o.brand, title: o.title, spec: meta(o), price: o.price, rating: o.rating || 0, plus: o.strength || o.paper || '', minus: o.weakness || '' });
 async function think(alts) {
   const g = ++S.gen; stopListening();
-  body.classList.add('thinking'); setStatus('Soch raha hoon…');
+  body.classList.add('thinking'); setStatus('Soch rahi hoon…');
   const r = await ai('turn', { stage: S.stage, heard: alts, product: S.cat?.name || '', budget: S.budget, options: S.options.map(brief), last_said: S.lastSay });
   body.classList.remove('thinking'); setStatus(idleStatus());
   return g === S.gen ? r : 'stale';
@@ -330,9 +335,17 @@ async function handle(alts) {
   const real = S.stage === 'real';
   const u = B.interpret(alts, real ? (R.phase === 'pick' ? 'options' : 'guide') : STAGE_FOR_BRAIN[S.stage] || 'ask',
     { options: real ? R.list : S.options, category: S.cat?.id });
-  if (u.type === 'blocked') return again('Maaf kijiye, is baat mein main madad nahi kar sakta.');
-  if (u.type === 'secret') return again('Main PIN ya OTP kabhi nahi poochta. Ye kisi ko mat bataiye, mujhe bhi nahi.');
+  if (u.type === 'blocked') return again('Maaf kijiye, is baat mein main madad nahi kar sakti.');
+  if (u.type === 'secret') return again('Main PIN ya OTP kabhi nahi poochti. Ye kisi ko mat bataiye, mujhe bhi nahi.');
   if (u.type === 'pause') return pause();
+  if (S.stage === 'editWhat') return editWhatHear(u, alts);
+  if (S.stage === 'editVal') return editValHear(u, alts);
+  if (S.stage === 'editConfirm') return editConfirmHear(u, alts);
+  // "mera naam galat hai", "emergency number badalna hai": never in the middle of an order or a call
+  if (!['qty', 'budget', 'real', 'guide', 'food', 'foodWhat'].includes(S.stage) && !/^call|^sos|^map/.test(S.stage)) {
+    const ed = Ob.editIn(alts, edHelper().name);
+    if (ed) return startEdit(ed);
+  }
   if (S.permOpen) {
     if (u.type === 'yes') return allowPerm();
     if (u.type === 'no') return denyPerm();
@@ -347,11 +360,19 @@ async function handle(alts) {
   if (S.stage === 'recipe') return recipeHear(u, alts);
   if (S.stage === 'musicWho') return musicWhoHear(u, alts);
   if (S.stage === 'videos') return videosHear(u, alts);
-  if (S.stage === 'callConfirm') return callConfirmHear(u);
+  if (S.stage === 'callConfirm') return callConfirmHear(u, alts);
+  if (S.stage === 'callRetry') return callRetryHear(u, alts);
   if (S.stage === 'callWho') return u.type === 'no' || u.type === 'quit' ? endChat() : realCall(alts, true);
   if (S.stage === 'callPick') return callPickHear(u, alts);
   if (S.stage === 'mapConfirm') return mapConfirmHear(u, alts);
   if (S.stage === 'mapWhere') return u.type === 'no' || u.type === 'quit' ? endChat() : realRoute(alts, true);
+  // A clearly new task in the middle of shopping ("India Gate ka raasta dikhao", "Raju ko call karo"): leave the
+  // shop the way Home does, then start the new task. Only strong words count here, so shop talk
+  // ("cart mein jaana hai", "phone ka peeche wala button") never pulls them out of an order by mistake.
+  if (['qty', 'budget', 'real', 'guide'].includes(S.stage) && newTaskIn(alts)) {
+    goHome();
+    return handle(alts);
+  }
   if (!['qty', 'budget', 'real', 'guide'].includes(S.stage)) {
     const dish = Md.recipeIn(alts);
     if (dish !== null) { S.queue = []; return recipeFlow(alts, dish); }
@@ -361,7 +382,9 @@ async function handle(alts) {
     if (food) { S.queue = []; return foodFlow(food); }
   }
   if (canMaps() && ['idle', 'ask', 'done'].includes(S.stage) && !u.wants?.length && Maps.isRoute(alts)) { S.queue = []; return realRoute(alts); }
-  if (canRealCall() && (u.type === 'call' || Calls.isCall(alts)) && !['qty', 'budget', 'real'].includes(S.stage)) { S.queue = []; return realCall(alts); }
+  // the broad call words ("phone", "video", "baat") only start a call outside an order: in the middle of a shop guide,
+  // room talk like "phone kahan hai" must not pull them out (clear requests like "Raju ko call karo" switch via newTaskIn)
+  if (canRealCall() && (u.type === 'call' || Calls.isCall(alts)) && !['qty', 'budget', 'real', 'guide'].includes(S.stage)) { S.queue = []; return realCall(alts); }
   if (u.wants?.length && changeMind(u) !== false) return;
   if (S.stage === 'guide') return guideHear(u);
   if (real) return realHear(u, alts);
@@ -378,6 +401,89 @@ async function handle(alts) {
   if (S.stage === 'options') return optionsHear(u);
   if (S.stage === 'confirm') return confirmHear(u);
   return askHear(u);
+}
+
+const STRONG_ROUTE = /\b(raasta|rasta|rastaa|direction|navigation|le chalo|google maps?)\b|रास्ता|ले चलो|मैप्स/i;
+const STRONG_CALL = /\b(video call|ko call|ko phone|call karo|call kar|call lagao|call laga|phone lagao|phone laga|phone karo|baat karni|baat karna|baat karao)\b|वीडियो कॉल|को कॉल|को फोन|कॉल करो|कॉल लगाओ|फोन लगाओ|बात करनी|बात करना/i;
+function newTaskIn(alts) {
+  const any = (re) => alts.some(a => re.test(String(a)));
+  if (canMaps() && any(STRONG_ROUTE)) return 'route';
+  if (canRealCall() && any(STRONG_CALL)) return 'call';
+  if (Md.recipeIn(alts) !== null) return 'recipe';
+  if (Md.musicIn(alts)) return 'music';
+  if (Md.foodIn(alts)?.dish) return 'food';
+  return '';
+}
+
+/* =================== 13. change the name, age or emergency contact, by voice =================== */
+// Same parsers as the welcome screens; every change is read back and confirmed before it is saved.
+const ED = { field: '', val: null, tries: 0, then: null };
+const edHelper = () => RS.profile().helper || {};
+const ED_ASK = {
+  name: () => `Abhi main aapko ${S.name || 'ji'} bulati hoon. Aapka sahi naam kya hai? Boliye.`,
+  age: () => 'Aapki umar kitni hai? Jaise 60 saal, ya 70 saal.',
+  helperName: () => `Emergency mein main ${edHelper().name || 'kisi'} se madad maangti hoon. Ab kiska naam rakhun? Naam boliye.`,
+  helperNumber: () => `${edHelper().name || 'Unka'} ka naya number boliye, ek ek ank karke.`,
+};
+function startEdit(field) {
+  interrupt(); S.queue = []; ED.tries = 0; ED.val = null; ED.then = null;
+  if (field === 'any') {
+    S.stage = 'editWhat'; ED.field = ''; renderEdit();
+    return say('Zaroor. Kya badalna hai? Aapka naam, umar, ya emergency wale ka naam ya number?', { show: 'Kya badalna hai? Naam, umar ya emergency number?' });
+  }
+  if (field === 'helper') { ED.then = 'helperNumber'; field = 'helperName'; }
+  ED.field = field; S.stage = 'editVal'; renderEdit();
+  return say(`Zaroor. ${ED_ASK[field]()}`);
+}
+function editWhatHear(u, alts) {
+  if (u.type === 'no' || u.type === 'quit') return editDone('Theek hai, kuch nahi badla.');
+  const f = Ob.editIn(alts.map(a => `${a} badalna`), edHelper().name); // they named only the field: add the change word
+  if (f && f !== 'any') return startEdit(f);
+  return say('Naam, umar, ya emergency number? Inmein se ek boliye.');
+}
+function editValHear(u, alts) {
+  if (u.type === 'no' || u.type === 'quit') return editDone('Theek hai, kuch nahi badla.');
+  const f = ED.field;
+  if (u.type === 'yes' && f !== 'helperNumber') return say(ED_ASK[f]()); // "haan" is not a name
+  let v = null;
+  if (f === 'name' || f === 'helperName') v = Ob.parseName(alts);
+  else if (f === 'age') { v = Ob.parseAge(alts); if (v === 'skip') v = ''; }
+  else if (f === 'helperNumber') { const d = Ob.parseDigits(alts); v = d && d.length === 10 ? d : null; }
+  if (v == null) {
+    ED.tries++;
+    const hint = f === 'helperNumber' ? 'Number mein 10 ank hone chahiye. Ek ek ank karke phir se boliye.' : 'Maaf kijiye, theek se samajh nahi paayi. Ek baar phir boliye.';
+    return say(ED.tries >= 2 ? `${hint} Chahein to upar keyboard wale button se likh bhi sakte hain.` : hint);
+  }
+  ED.val = v; S.stage = 'editConfirm'; renderEdit();
+  if (f === 'helperNumber') return say(`${Ob.spaced(v)}. Ye number sahi hai?`, { show: `${Ob.pretty(v)}, sahi hai?` });
+  if (f === 'age') return say(v ? `${v} saal, sahi hai?` : 'Umar nahi rakhni, sahi hai?');
+  return say(`${v}${f === 'name' && !/(\bji|जी)$/i.test(v) ? ' ji' : ''}, sahi hai?`);
+}
+function editConfirmHear(u, alts) {
+  if (u.type === 'no' || u.type === 'quit') { S.stage = 'editVal'; ED.tries = 0; renderEdit(); return say('Theek hai, ek baar phir boliye.'); }
+  if (!(u.type === 'yes' || u.type === 'did' || u.type === 'doIt' || saysYes(alts))) return say('Sahi hai? Haan ya nahi boliye.');
+  const f = ED.field, v = ED.val;
+  const p = Ob.updateProfile(f === 'name' ? { name: v } : f === 'age' ? { age: v } : { helper: f === 'helperName' ? { name: v } : { number: v } });
+  applyProfile(p);
+  if (ED.then) { const next = ED.then; ED.then = null; ED.field = next; ED.tries = 0; S.stage = 'editVal'; renderEdit(); return say(`Ho gaya. ${ED_ASK[next]()}`); }
+  const line = f === 'name' ? `Ho gaya! Ab main aapko ${S.name} bulaungi.`
+    : f === 'age' ? 'Ho gaya! Umar badal di.'
+    : f === 'helperName' ? `Ho gaya! Ab emergency mein main ${v} se madad maangungi.`
+    : `Ho gaya! ${edHelper().name || 'Unka'} ka naya number save ho gaya.`;
+  return editDone(line);
+}
+function editDone(line) {
+  S.stage = 'done'; ED.field = '';
+  renderWelcome(); // the home tiles and greeting carry the new name / helper
+  return say(line, { listen: false });
+}
+function renderEdit() {
+  const p = RS.profile(); const h = p.helper || {};
+  const row = (k, label, val) => `<div class="edit-row${ED.field === k ? ' on' : ''}"><small>${label}</small><b>${esc(val || '—')}</b></div>`;
+  const nv = S.stage === 'editConfirm' && ED.val != null ? (ED.field === 'helperNumber' ? Ob.pretty(ED.val) : ED.val || 'nahi rakhni') : '';
+  panel(`<div class="done-card edit-card"><h3>Aapki jaankari</h3>
+    ${row('name', 'Naam', p.name)}${row('age', 'Umar', p.age)}${row('helperName', 'Emergency mein madad', h.name || h.relation)}${row('helperNumber', 'Unka number', h.number ? Ob.pretty(h.number) : '')}
+    ${nv ? `<div class="stats"><span>Naya: ${esc(nv)}</span></div>` : ''}</div>`);
 }
 
 // the question we are waiting on, so any detour can come back to it
@@ -398,12 +504,12 @@ function miss() {
   if (S.fails >= 2 && S.stage === 'ask') { showCats(); return say('Koi baat nahi. Jo chahiye, uski tasveer par dabaiye.'); }
   if (S.fails >= 2 && S.stage === 'budget') return search({ any: true });
   if (S.fails >= 2 && S.stage === 'qty') return compareShops(1);
-  return again('Maaf kijiye, theek se samajh nahi paaya.');
+  return again('Maaf kijiye, theek se samajh nahi paayi.');
 }
 function pause() {
   clearTimeout(S.idleTimer);
   S.paused = true;
-  say('Theek hai, ruk gaya hoon. Jab tayyar hon, mic dabaiye.', { listen: false });
+  say('Theek hai, ruk gayi hoon. Jab tayyar hon, mic dabaiye.', { listen: false });
 }
 
 /* =================== several wants, and changing your mind =================== */
@@ -475,7 +581,7 @@ async function continueQueue(lead) {
 /* =================== 1. what do you need =================== */
 function askHear(u) {
   if (u.type === 'want') return want(u.category, u.budget, u.item, u.qty);
-  if (u.type === 'unknownProduct') return say('Maaf kijiye, abhi main sirf copy, pen aur chai patti dhoondh sakta hoon. Inmein se kuch chahiye?');
+  if (u.type === 'unknownProduct') return say('Maaf kijiye, abhi main sirf copy, pen aur chai patti dhoondh sakti hoon. Inmein se kuch chahiye?');
   if (u.type === 'yes') return say('Ji, boliye. Kya chahiye?');
   if (u.type === 'no' || u.type === 'quit') return say('Theek hai. Jab zaroorat ho, mic dabaiye.', { listen: false });
   return miss();
@@ -518,7 +624,7 @@ async function compareShops(qty, sample = false) {
   renderSearching();
   body.classList.add('thinking');
   const t0 = Date.now();
-  await say('Ji zaroor, bas ek minute. Teen dukaanon mein daam dekh raha hoon.', { listen: false });
+  await say('Ji zaroor, bas ek minute. Teen dukaanon mein daam dekh rahi hoon.', { listen: false });
   await wait(Math.max(400, 2600 - (Date.now() - t0)));
   body.classList.remove('thinking');
   if (S.stage !== 'searching') return;
@@ -553,9 +659,9 @@ async function search(budget, sample = false) {
   body.classList.add('thinking');
   const t0 = Date.now();
   const web = ai('search', { product: S.cat.name, query: S.cat.search, budget_min: budget?.min || 0, budget_max: budget?.max || 0 }, 45000);
-  await say('Ji zaroor, bas ek minute dijiye. Main dekh kar batata hoon ki kaun kaun si available hain.', { listen: false, show: 'Ji zaroor, bas ek minute… dekh kar batata hoon.' });
+  await say('Ji zaroor, bas ek minute dijiye. Main dekh kar batati hoon ki kaun kaun si available hain.', { listen: false, show: 'Ji zaroor, bas ek minute… dekh kar batati hoon.' });
   const filler = setTimeout(() => {
-    if (S.stage === 'searching') say('Bas thoda sa aur. Alag alag dukaanon ke daam mila raha hoon.', { listen: false, show: 'Bas thoda sa aur… daam mila raha hoon.' });
+    if (S.stage === 'searching') say('Bas thoda sa aur. Alag alag dukaanon ke daam mila rahi hoon.', { listen: false, show: 'Bas thoda sa aur… daam mila rahi hoon.' });
   }, 7000);
   const res = await web;
   clearTimeout(filler);
@@ -613,19 +719,19 @@ function advise(ref) {
   if (S.cat.shops) renderShopTable(); else renderCompare();
   const lead = S.cat.shops ? 'Ji.' : !ref ? 'Meri salah suniye.' : ref === best ? 'Ji, bilkul sahi kaha.' : `Sach kahun to quality mein ${best.brand} wali behtar hai.`;
   const short = S.cat.shops ? `Meri salah: ${best.brand}, ₹${best.price}, ${best.eta} mein.` : `${ref ? lead : ''} Meri salah: ${oname(best)}. ${best.paper}.`.trim();
-  const tail = S.cat.shops ? `Kya main ${best.brand} kholoon?` : 'Main aapko dono ki tasveer dikha raha hoon.';
+  const tail = S.cat.shops ? `Kya main ${best.brand} kholoon?` : 'Main aapko dono ki tasveer dikha rahi hoon.';
   say(`${lead} ${reason(best, other)} ${tail}`, { show: short });
 }
 function choose(o, how) {
   S.chosen = o;
   const name = `${oname(o)}, ${priceSay(o)}`;
-  if (how) return startGuide(`Ji zaroor. ${cap(name)}. Main aapko step by step le chalta hoon.`);
+  if (how) return startGuide(`Ji zaroor. ${cap(name)}. Main aapko step by step le chalti hoon.`);
   S.stage = 'confirm';
   if (S.cat.shops) renderShopTable(); else renderOptions();
   return say(`${cap(name)}. Kya main ise order karne mein aapki madad karoon?`);
 }
 function confirmHear(u) {
-  if (u.type === 'yes') return startGuide('Ji zaroor. Main aapko step by step le chalta hoon.');
+  if (u.type === 'yes') return startGuide('Ji zaroor. Main aapko step by step le chalti hoon.');
   if (u.type === 'no') { S.stage = 'options'; S.chosen = null; renderOptions(); return say('Theek hai. Koi aur dekhiye, ya kuch poochhiye.'); }
   if (u.type === 'want') return want(u.category, u.budget, u.item, u.qty);
   return again('Ji?');
@@ -641,7 +747,7 @@ function callFlow(person) {
   S.task = 'call'; S.fails = 0;
   if (!person) { S.stage = 'who'; renderPeople(); return say('Zaroor. Kisse baat karni hai? Raju, Meena ya Suresh?'); }
   S.person = person;
-  return startGuide(`Zaroor, ${person.name} se video call karte hain. Main aapko step by step le chalta hoon.`);
+  return startGuide(`Zaroor, ${person.name} se video call karte hain. Main aapko step by step le chalti hoon.`);
 }
 
 /* =================== 4. walk with them inside another app =================== */
@@ -665,7 +771,7 @@ const nextPraise = () => PRAISE[S.praiseIdx++ % PRAISE.length];
 async function startGuide(lead) {
   S.stage = 'opening'; S.step = null;
   if (S.task === 'call') renderHandoff(); else renderOptions();
-  await say(`${lead} Main ${appName()} app kholta hoon.`, { listen: false });
+  await say(`${lead} Main ${appName()} app kholti hoon.`, { listen: false });
   renderHandoff();
   await wait(700);
   openApp();
@@ -715,7 +821,7 @@ async function advance() {
     case 'cCall': return finishCall();
     case 'search': {
       S.step = 'typing'; setBz('search'); renderResults(false);
-      await Promise.all([say('Main aapke liye likh deta hoon.', { listen: false }), typeQuery(query())]);
+      await Promise.all([say('Main aapke liye likh deti hoon.', { listen: false }), typeQuery(query())]);
       renderResults(true);
       await wait(350);
       return step('result', praise);
@@ -733,8 +839,8 @@ async function finish() {
   $('#showMe').hidden = true;
   setBz('checkout'); placeFloat(null);
   if (S.queue.length) return continueQueue('Bahut badhiya! Payment aap baad mein khud chuniyega.');
-  await say("Bahut badhiya! Aap order ke aakhri kadam tak khud pahunch gaye. Ab sirf paise dene ka kadam bacha hai. Woh aap khud chuniye, Cash on Delivery ya UPI. Main PIN ya OTP kabhi nahi poochunga. Wapas jaane ke liye mujhe dabaiye.",
-    { listen: false, show: 'Bahut badhiya! Ab sirf payment bacha hai, woh aap khud chuniye. Main PIN ya OTP kabhi nahi poochunga.' });
+  await say("Bahut badhiya! Aap order ke aakhri kadam tak khud pahunch gaye. Ab sirf paise dene ka kadam bacha hai. Woh aap khud chuniye, Cash on Delivery ya UPI. Main PIN ya OTP kabhi nahi poochungi. Wapas jaane ke liye mujhe dabaiye.",
+    { listen: false, show: 'Bahut badhiya! Ab sirf payment bacha hai, woh aap khud chuniye. Main PIN ya OTP kabhi nahi poochungi.' });
 }
 async function finishCall() {
   clearInterval(S.callTimer);
@@ -752,11 +858,11 @@ function guideHear(u) {
     case 'show': return showMeAction();
     case 'confirmQ': return S.hl ? say('Haan haan, wahi! Us par dabaiye.') : showMeAction();
     case 'did': return S.hl ? say('Abhi dabaa nahi lagta. Peele gole ke andar ek baar halke se dabaiye.') : stuck();
-    case 'doIt': return S.showMeOn ? highlight('Ye button aap khud dabaiye, taaki agli baar yaad rahe. Main dikha deta hoon.') : stuck();
+    case 'doIt': return S.showMeOn ? highlight('Ye button aap khud dabaiye, taaki agli baar yaad rahe. Main dikha deti hoon.') : stuck();
     case 'back': return goBackStep();
     case 'yes': return S.hl ? say('Ji, peele gole wale button par dabaiye.') : again('Ji.');
     case 'no': return again('Koi baat nahi.');
-    default: return again('Maaf kijiye, theek se sun nahi paaya.');
+    default: return again('Maaf kijiye, theek se sun nahi paayi.');
   }
 }
 function goBackStep() {
@@ -775,12 +881,12 @@ function armIdle() {
 function stuck() {
   S.helped++;
   if (!S.showMeOn) return activateShowMe();
-  if (!S.hl) { $('#showMe').classList.add('nudge'); return say("Koi baat nahi. 'Mujhe dikhao' wala peela button dabaiye, main dikhata hoon."); }
+  if (!S.hl) { $('#showMe').classList.add('nudge'); return say("Koi baat nahi. 'Mujhe dikhao' wala peela button dabaiye, main dikhati hoon."); }
   return say('Koi baat nahi. Peele gole ke andar wale button par dabaiye.', { rate: 0.7 });
 }
 async function activateShowMe() {
   S.permOpen = true;
-  await say("Theek hai, main 'Mujhe dikhao' button chalu karta hoon.", { listen: false });
+  await say("Theek hai, main 'Mujhe dikhao' button chalu karti hoon.", { listen: false });
   if (!S.permOpen) return;
   $('#permSwitch').classList.remove('on');
   $('#perm').hidden = false;
@@ -797,7 +903,7 @@ async function allowPerm() {
 function denyPerm() {
   interrupt();
   $('#perm').hidden = true; S.permOpen = false;
-  again('Koi baat nahi. Main bolkar batata rahunga.');
+  again('Koi baat nahi. Main bolkar batata rahungi.');
 }
 function showMeAction() {
   if (!S.showMeOn) return activateShowMe();
@@ -844,7 +950,7 @@ function showMeReal() {
   try { Shop?.refresh?.(); } catch { /* app gone */ }
   if (R.on && ['add', 'cart', 'checkout'].includes(R.phase)) return realRepeat('Ye dekhiye.');
   if (F.on) return foodRepeat('Ye dekhiye.');
-  const line = S.lastSay || 'Main dekh raha hoon.';
+  const line = S.lastSay || 'Main dekh rahi hoon.';
   return say(S.ringKey && !line.startsWith('Ye dekhiye') ? `Ye dekhiye, peela gola yahan hai. ${line}` : line, { listen: false });
 }
 window.addEventListener('bb-showme', showMeReal);
@@ -874,7 +980,7 @@ const catSpec = (cat, budget) => ({
   need: RS.needOf(null, 1), budget, fallback: () => search(budget, true),
 });
 const PHASE_HINT = {
-  comparing: 'Dukaanon mein asli daam dekh raha hoon…', recommend: 'Haan boliye, ya kisi aur dukaan ka naam',
+  comparing: 'Dukaanon mein asli daam dekh rahi hoon…', recommend: 'Haan boliye, ya kisi aur dukaan ka naam',
   opening: 'Dukaan khul rahi hai…', pick: 'Pehla ya doosra? Boliye, ya dabaiye.',
   add: 'Peele gole wale button par dabaiye', cart: "Ab 'View cart' dabaiye",
   login: 'Phone number aur OTP aap khud daaliye', done: 'Payment aap khud chuniye. PIN kabhi nahi.',
@@ -887,7 +993,7 @@ function renderReal() {
     const rows = Object.keys(R.results).concat(R.phase === 'comparing' && R.app && !(R.app in R.results) ? [R.app] : []).map((a) => {
       const l = R.results[a];
       const o = l?.[0];
-      const state = !(a in R.results) ? 'dekh raha hoon…' : o ? `${o.say} · ${o.packText}` : 'nahi mila';
+      const state = !(a in R.results) ? 'dekh rahi hoon…' : o ? `${o.say} · ${o.packText}` : 'nahi mila';
       return `<button class="shoprow${a === best ? ' best' : ''}" data-shop="${a}"><span class="mono" style="background:#1F2A6B14;color:#1F2A6B">${esc(appLabel(a)[0])}</span>
         <span class="nm">${esc(appLabel(a))}<small>${esc(state)}</small></span>${a === best ? '<span class="tag">Sabse sasta</span>' : ''}<span class="amt">${o ? `₹${o.total}` : ''}</span></button>`;
     }).join('');
@@ -911,7 +1017,7 @@ async function realShop(spec) {
     // once: ask for the accessibility permission; GuideService tells us (bb-guide) when it is on, or not
     R.askedGuide = true; R.pending = spec; S.stage = 'opening';
     R.spec = spec; R.list = []; R.phase = null; R.app = 'blinkit'; renderReal();
-    await say("Main aapke liye asli Blinkit aur Zepto mein daam dekhna chahta hoon, aur sahi button par peela gola dikhana. Iske liye ek baar ijazat chahiye. Agli screen par 'Bas Bolo: button dikhana' chalu kijiye, phir wapas aaiye.",
+    await say("Main aapke liye asli Blinkit aur Zepto mein daam dekhna chahti hoon, aur sahi button par peela gola dikhana. Iske liye ek baar ijazat chahiye. Agli screen par 'Bas Bolo: button dikhana' chalu kijiye, phir wapas aaiye.",
       { listen: false, show: 'Dukaanon mein daam dekhne ke liye ek baar ijazat chahiye.' });
     if (R.pending === spec) Shop.openGuideSettings();
     return;
@@ -922,9 +1028,9 @@ async function realShop(spec) {
   renderReal();
   const names = joinAnd(apps.map(appLabel));
   await say(apps.length > 1
-    ? `Ji zaroor. Main ${names} mein ${spec.label} ke daam dekhta hoon. Phone par dukaanein ek ek karke khulengi. Bas ek minute.`
-    : `Ji zaroor. Main ${names} mein ${spec.label} ke daam dekhta hoon. Bas ek minute.`,
-  { listen: false, show: `${names} mein daam dekh raha hoon…` });
+    ? `Ji zaroor. Main ${names} mein ${spec.label} ke daam dekhti hoon. Phone par dukaanein ek ek karke khulengi. Bas ek minute.`
+    : `Ji zaroor. Main ${names} mein ${spec.label} ke daam dekhti hoon. Bas ek minute.`,
+  { listen: false, show: `${names} mein daam dekh rahi hoon…` });
   for (const app of apps) {
     if (!alive(spec)) return;
     R.app = app; renderReal();
@@ -969,7 +1075,7 @@ async function realOrder(app) {
   const spec = R.spec;
   Object.assign(R, { app, list: g.list.slice(0, 2), want: g.o, pick: null, phase: 'opening', said: {}, total: 0 });
   renderReal();
-  await say(`Theek hai, ${appLabel(app)} kholta hoon.`, { listen: false });
+  await say(`Theek hai, ${appLabel(app)} kholti hoon.`, { listen: false });
   if (!alive(spec)) return;
   shopNow = null;
   if (!Shop.open(app, spec.query)) return realNoResults();
@@ -986,7 +1092,7 @@ async function realNoResults(everywhere = false) {
   const sp = R.spec, where = everywhere ? 'dukaanon' : appLabel(R.app);
   realEnd(); Shop.back();
   S.stage = 'searching';
-  await say(`Maaf kijiye, ${where} mein ${sp.label} abhi nahi dikh raha. Shayad internet dheema hai. Tab tak namoone ki dukaanon ke daam dikhata hoon.`, { listen: false });
+  await say(`Maaf kijiye, ${where} mein ${sp.label} abhi nahi dikh raha. Shayad internet dheema hai. Tab tak namoone ki dukaanon ke daam dikhati hoon.`, { listen: false });
   sp.fallback();
 }
 
@@ -1003,7 +1109,7 @@ function onShop(scr) {
   if (!R.on || !scr || scr.app === 'whatsapp') return;
   if (scr.screen === 'secure') {
     ring('');
-    if (!R.said.secure) { R.said.secure = true; say('Is screen par main kuch nahi dekhta. PIN, OTP ya password sirf aap khud daaliye, kisi ko mat bataiye, mujhe bhi nahi.', { listen: false }); }
+    if (!R.said.secure) { R.said.secure = true; say('Is screen par main kuch nahi dekhti. PIN, OTP ya password sirf aap khud daaliye, kisi ko mat bataiye, mujhe bhi nahi.', { listen: false }); }
     return;
   }
   if (R.phase === 'comparing') {
@@ -1021,7 +1127,7 @@ function onShop(scr) {
   if (scr.screen === 'payment') return realFinish('payment');
   if (scr.screen === 'login' && !['login', 'done', 'recommend'].includes(R.phase)) {
     R.phase = 'login'; ring(''); renderReal();
-    return say(`${appLabel(R.app)} pehle aapka phone number maang raha hai. Ye sirf ek baar hota hai. Number aur OTP aap khud daaliye, ya ghar mein kisi se madad lijiye. OTP main kabhi nahi padhta.`, { listen: false });
+    return say(`${appLabel(R.app)} pehle aapka phone number maang raha hai. Ye sirf ek baar hota hai. Number aur OTP aap khud daaliye, ya ghar mein kisi se madad lijiye. OTP main kabhi nahi padhti.`, { listen: false });
   }
   if (R.phase === 'opening' && (scr.screen === 'results' || scr.screen === 'sheet') && scr.products.length) return realResults(scr);
   if (R.phase === 'add') return realAdd(scr);
@@ -1051,10 +1157,17 @@ function realChoose(o) {
   if (!o) return;
   R.pick = o; R.phase = 'add'; R.lastQty = o.qty; R.sheet = null; R.nudges = 0;
   S.chosen = { title: `${o.say} · ${o.packText}`, price: o.total };
+  // already in the cart (an earlier visit): pressing "+" would buy double, so go straight to the cart
+  if (o.inCart && (o.qty || 0) >= (o.packs || 1)) return realToCart(true);
   renderReal();
   ring(`${o.key}.add`);
-  const times = o.packs > 1 ? ` ${R.spec.label} ke liye ${o.packs} packet chahiye. Pehle ek baar dabaiye, phir main batata hoon.` : '';
+  const times = o.packs > 1 ? ` ${R.spec.label} ke liye ${o.packs} packet chahiye. Pehle ek baar dabaiye, phir main batati hoon.` : '';
   const btn = ADD_WORD[R.app] || ADD_WORD.blinkit;
+  if (o.inCart && o.qty > 0) { // part of it is already in the cart: the button now shows "+"
+    const left = o.packs - o.qty;
+    return say(`Theek hai, ${o.say}. ${o.qty === 1 ? 'Ek packet' : `${o.qty} packet`} pehle se cart mein hai. Plus wale button par peela gola hai, us par ${left > 1 ? `${left} baar` : 'ek baar'} dabaiye.`,
+      { show: `${o.say}: plus par ${left > 1 ? `${left} baar` : 'ek baar'} dabaiye.` });
+  }
   return say(`Theek hai, ${o.say}. ${appLabel(R.app)} mein iske ${btn} par peela gola dikh raha hai. Us par dabaiye.${times}`,
     { show: `${o.say}: peele gole wale button par dabaiye.` });
 }
@@ -1068,7 +1181,8 @@ function realAdd(scr) {
       R.sheet = v; R.lastQty = v.qty;
       ring(`${v.key}.add`);
       const n = v.packs > 1 ? ` Ise ${v.packs} baar dabana hai.` : '';
-      return say(`Yahan alag alag packet hain. ${RS.sizeSay(v.size)} wala ${v.price} rupaye ka sahi rahega. Uske 'ADD' par dabaiye.${n}`);
+      const press = v.qty > 0 ? "plus wale button" : "'ADD'"; // already in the cart: the sheet shows "−  1  +"
+      return say(`Yahan alag alag packet hain. ${RS.sizeSay(v.size)} wala ${v.price} rupaye ka sahi rahega. Uske ${press} par dabaiye.${n}`);
     }
     const cur = scr.products.find(p => RS.same(p, R.sheet));
     if (!cur) return;
@@ -1093,10 +1207,12 @@ function realAdd(scr) {
     return say(`${nextPraise()} Ab usi peele gole wale plus par ${left > 1 ? `${left} baar aur` : 'ek baar aur'} dabaiye.`);
   }
 }
-function realToCart() {
+function realToCart(already = false) {
   R.phase = 'cart'; R.nudges = 0;
   renderReal();
   ring('cart');
+  if (already) return say(`${cap(R.spec.label)} pehle se aapke cart mein hai, dobara daalne ki zaroorat nahi. Ab neeche hare 'View cart' button par dabaiye.`,
+    { show: "Ye pehle se cart mein hai. Ab 'View cart' dabaiye." });
   return say(`${nextPraise()} ${cap(R.spec.label)} cart mein aa gaya. Ab neeche hare 'View cart' button par dabaiye.`,
     { show: "Cart mein aa gaya! Ab 'View cart' dabaiye." });
 }
@@ -1124,7 +1240,7 @@ function realCheckout(scr) {
     return say(`${nextPraise()} Ye aapka cart hai${total}. Ab neeche hare button par dabaiye, phir ghar ka pata chunenge.`,
       { listen: false, show: `Neeche hara button dabaiye: '${btn.label}'` });
   }
-  return say(`Pata ho gaya${total}. Ab neeche hare button par dabaiye. Uske baad payment ka page aayega, wahan main ruk jaunga. Payment aap khud chunenge.`,
+  return say(`Pata ho gaya${total}. Ab neeche hare button par dabaiye. Uske baad payment ka page aayega, wahan main ruk jaungi. Payment aap khud chunenge.`,
     { listen: false, show: `Ab neeche hara button dabaiye: '${btn.label}'` });
 }
 async function realFinish(where) {
@@ -1137,7 +1253,7 @@ async function realFinish(where) {
   const h = RS.profile().helper;
   const wa = h?.number ? ` Kya main ${h.name || 'unhe'} ko WhatsApp par ye list taiyaar kar doon? Bhejne ke liye Send aap khud dabayenge.` : ' Wapas aane ke liye mujhe dabaiye.';
   const lead = where === 'payment' ? `Yahan payment ka kadam hai${total}.` : `Bahut badhiya! Cart mein ${R.spec.label} aa gaya${total}. Ab sirf pata aur payment bacha hai.`;
-  await say(`${lead} Payment aap khud chuniye, Cash on Delivery ya UPI. Main PIN ya OTP kabhi nahi poochunga.${wa}`,
+  await say(`${lead} Payment aap khud chuniye, Cash on Delivery ya UPI. Main PIN ya OTP kabhi nahi poochungi.${wa}`,
     { listen: !!h?.number, show: `${where === 'payment' ? 'Payment' : 'Ab sirf pata aur payment'} aap khud chuniye. PIN kabhi nahi.${h?.number ? ` ${h.name || 'Helper'} ko WhatsApp karein?` : ''}` });
 }
 function realWhatsApp() {
@@ -1173,13 +1289,14 @@ function realHear(u, alts) {
     return say('WhatsApp par list bhejoon? Haan ya nahi boliye.');
   }
   if (u.type === 'quit' || (u.type === 'no' && R.phase !== 'add')) return realQuit();
-  if (u.type === 'did') { Shop.refresh(); return say('Achha, dekh raha hoon.', { listen: true }); }
+  if (u.type === 'did') { Shop.refresh(); return say('Achha, dekh rahi hoon.', { listen: true }); }
   return realRepeat();
 }
 // "kahan hai?", "dikhao", silence: say the current instruction again, and make sure the ring is there
 function realRepeat(prefix = 'Koi baat nahi.') {
   Shop.refresh();
   if (R.phase === 'add') {
+    if (R.sheet && R.said.sheetDone) { ring(''); return say(`${prefix} Ab is parde ke upar khaali jagah par dabaiye, ya phone ka peeche wala button.`); }
     const k = R.sheet && !R.said.sheetDone ? R.sheet.key : R.pick.key;
     ring(`${k}.add`);
     return say(`${prefix} ${appLabel(R.app)} mein peela gola dekhiye. Uske andar wale button par dabaiye.`);
@@ -1194,6 +1311,8 @@ function realIdle() {
   if (!R.on || !['add', 'cart', 'checkout'].includes(R.phase)) return;
   R.idle = setTimeout(() => {
     if (!R.on || R.nudges >= 2) return;
+    // she just gave a new instruction (timers can also fire late, in a batch): never talk over it
+    if (Date.now() - (S.lastSayAt || 0) < 8000) return realIdle();
     R.nudges++;
     realRepeat('Main yahin hoon.');
   }, 9000);
@@ -1222,6 +1341,30 @@ function onShopTap(t) {
 }
 window.addEventListener('bb-shop', (e) => onShop(e.detail));
 window.addEventListener('bb-shoptap', (e) => onShopTap(e.detail));
+// the call screen itself opened (native): the call is on, whatever tap we may have missed
+window.addEventListener('bb-callup', () => { if (C.on) callStarted(); });
+// the call screen closed: bring Bas Bolo back, and offer to try again if nobody picked up
+window.addEventListener('bb-calldown', (e) => callEnded(e.detail || {}));
+function callEnded({ status = '', talked = 'null' } = {}) {
+  if (!C.live) return; // not a call we started (they called someone on their own)
+  C.live = false;
+  try { Shop.back(); } catch { /* old app */ }
+  const name = C.person?.name || '';
+  setTimeout(() => {
+    if (talked === 'true') {
+      S.stage = 'done'; renderCallCard(true, true);
+      return say(`${name} se baat ho gayi. Aur kuch madad chahiye to boliye.`, { show: 'Baat ho gayi. Aur kuch chahiye?' });
+    }
+    S.stage = 'callRetry'; renderCallCard(false);
+    const why = talked === 'false' ? `${name} ne call nahi uthaya.` : 'Call band ho gayi.';
+    return say(`${why} Kya main dobara call lagaun?`, { show: `${why} Dobara lagaun?` });
+  }, 700); // let Bas Bolo come to the front first, so the question is heard on its own screen
+}
+function callRetryHear(u, alts = []) {
+  if (u.type === 'yes' || u.type === 'did' || u.type === 'doIt' || saysYes(alts)) return startRealCall();
+  if (u.type === 'no' || u.type === 'quit') { S.stage = 'done'; return say('Theek hai. Jab baat karni ho, bas boliye.'); }
+  return say('Dobara call lagaun? Haan ya nahi boliye.');
+}
 window.addEventListener('bb-guide', async (e) => {
   if (G.wait) return G.wait(e.detail); // a call / Maps asked for it (ensureGuide)
   const sp = R.pending;
@@ -1229,7 +1372,7 @@ window.addEventListener('bb-guide', async (e) => {
   R.pending = null;
   if (e.detail) { Shop.back(); await wait(700); return realShop(sp); }
   S.stage = 'searching';
-  await say('Koi baat nahi. Tab tak namoone ki dukaanon ke daam dikhata hoon.', { listen: false });
+  await say('Koi baat nahi. Tab tak namoone ki dukaanon ke daam dikhati hoon.', { listen: false });
   sp.fallback();
 });
 
@@ -1280,8 +1423,8 @@ function callConfirm(p) {
   return say(`${p.name} ko ${how} karoon? Unka number ${digitsSay(last)} par khatam hota hai.`,
     { show: `${p.name} ko ${C.kind === 'video' ? 'video call' : 'phone'} karoon? Number …${last}` });
 }
-function callConfirmHear(u) {
-  if (u.type === 'yes' || u.type === 'did' || u.type === 'doIt') return startRealCall();
+function callConfirmHear(u, alts = []) {
+  if (u.type === 'yes' || u.type === 'did' || u.type === 'doIt' || saysYes(alts)) return startRealCall();
   if (u.type === 'no' || u.type === 'quit') { S.stage = 'callWho'; renderCallWho(); return say('Theek hai. Kisse baat karni hai? Naam boliye.'); }
   return say('Call lagaun? Haan ya nahi boliye.');
 }
@@ -1302,14 +1445,14 @@ async function startRealCall() {
   const ringOk = await ensureGuide(C.kind === 'video' ? 'WhatsApp' : 'Phone ke app');
   if (S.stage !== 'calling') return;
   if (C.kind === 'video') {
-    await say(ringOk ? 'Theek hai, WhatsApp kholta hoon. Upar call wale button par peela gola dikhaunga.'
-      : "Theek hai, WhatsApp kholta hoon. Wahan upar right mein phone wala button dabaiye, phir 'Video call' chuniye.", { listen: false });
+    await say(ringOk ? 'Theek hai, WhatsApp kholti hoon. Upar call wale button par peela gola dikhaungi.'
+      : "Theek hai, WhatsApp kholti hoon. Wahan upar right mein phone wala button dabaiye, phir 'Video call' chuniye.", { listen: false });
     if (S.stage !== 'calling') return;
     if (Shop.whatsapp(p.number, '')) { C.on = true; armCallTimeout(); return; }
     C.kind = 'voice'; // no WhatsApp: a normal call instead
   }
-  await say(ringOk ? 'Theek hai, phone ka app kholta hoon. Number likh diya hai. Hare call button par peela gola dikhaunga.'
-    : 'Theek hai, phone ka app kholta hoon. Number likh diya hai. Neeche hara call button dabaiye.', { listen: false });
+  await say(ringOk ? 'Theek hai, phone ka app kholti hoon. Number likh diya hai. Hare call button par peela gola dikhaungi.'
+    : 'Theek hai, phone ka app kholti hoon. Number likh diya hai. Neeche hara call button dabaiye.', { listen: false });
   if (S.stage !== 'calling') return;
   if (!Shop.dial(p.number)) return say('Maaf kijiye, phone ka app nahi khul paaya.', { listen: false });
   C.on = true; armCallTimeout();
@@ -1326,7 +1469,7 @@ function onCallScreen(scr) {
       const menu = C.ringed === 'menu';
       C.ringed = 'video'; ring('video');
       return say(menu ? "Ek chhota menu khula hai. Usme 'Video call' par peela gola hai. Use dabaiye."
-        : 'WhatsApp mein upar camera wale button par peela gola hai. Use dabaiye, video call lag jaayegi.', { listen: false });
+        : 'WhatsApp mein upar video call wale button par peela gola hai. Use dabaiye, video call lag jaayegi.', { listen: false });
     }
     // newer WhatsApp: one phone button at the top that opens a little menu
     if (has('callmenu') && C.ringed !== 'menu') {
@@ -1350,8 +1493,8 @@ function callStarted() {
   const p = C.person;
   if (p && !p.sos) histAdd({ kind: 'call', title: `${p.name} ko ${C.kind === 'video' ? 'video call' : 'phone'}`, sub: C.kind === 'video' ? 'WhatsApp' : 'Phone',
     say: C.kind === 'video' ? `${p.name} ko video call karni hai` : `${p.name} ko phone lagao` });
-  interrupt(); S.stage = 'done'; renderCallCard(true, true);
-  caption(`${C.person?.name || ''} ko call ja rahi hai…`.trim()); // quiet from here: they are on a call
+  interrupt(); S.stage = 'done'; C.live = true; renderCallCard(true, true);
+  caption(''); showHeard(''); // quiet and out of the way: nothing of ours may cover their video call
 }
 function renderCallCard(going = false, started = false) {
   const p = C.person;
@@ -1375,7 +1518,7 @@ window.addEventListener('bb-contacts', (e) => {
   C.pending = null;
   if (e.detail) return realCall(alts);
   S.stage = 'callWho'; renderCallWho();
-  say('Koi baat nahi. Contacts ke bina main sirf aapke helper ko call laga sakta hoon.', { listen: false });
+  say('Koi baat nahi. Contacts ke bina main sirf aapke helper ko call laga sakti hoon.', { listen: false });
 });
 
 /* =================== 7. directions (Android app): Google Maps =================== */
@@ -1396,6 +1539,10 @@ function realRoute(alts, placeOnly = false) {
   const where = r.place === 'Home' ? 'ghar' : r.place;
   return say(`${where} ka raasta dikhaun? ${M.mode === 'drive' ? '' : MODE_SAY[M.mode] + ' wala. '}Haan ya nahi boliye.`, { show: `${where} ka raasta dikhaun?` });
 }
+// "haan" anywhere in the answer is a yes, whatever comes with it ("haan lagao bhai", "haan bolo na"): call and edit confirms
+const YES_WORD = /(^|[\s,.!?])(haan|haa|han|ha|hanji|haanji|ji haan|bilkul|zaroor|ok|okay|theek hai|हां|हाँ|हा|हांजी|जी हां|बिल्कुल|ज़रूर|जरूर|ठीक है)(?=$|[\s,.!?])/i;
+const NO_WORD = /(^|[\s,.!?])(nahi|nahin|na|mat|नहीं|नही|मत)(?=$|[\s,.!?])/i;
+const saysYes = (alts) => alts.some(a => YES_WORD.test(String(a)) && !NO_WORD.test(String(a).replace(/\b(bol|dikhao|batao)\s+na\b|(बोल|दिखाओ|बताओ)\s+ना/gi, '')));
 function mapConfirmHear(u, alts) {
   if (u.type === 'yes' || u.type === 'did' || u.type === 'doIt') return startRoute();
   if (u.type === 'no' || u.type === 'quit') { S.stage = 'mapWhere'; renderMap(); return say('Theek hai. Kahan jaana hai? Jagah ka naam phir se boliye.'); }
@@ -1409,7 +1556,7 @@ async function startRoute() {
   renderMap(true);
   await ensureGuide('Google Maps');
   if (S.stage !== 'calling') return;
-  await say('Theek hai, Google Maps kholta hoon. Raasta ban jaaye to neeche Start button dikhaunga.', { listen: false });
+  await say('Theek hai, Google Maps kholti hoon. Raasta ban jaaye to neeche Start button dikhaungi.', { listen: false });
   if (S.stage !== 'calling') return;
   if (!Shop.maps(M.place, M.mode)) { S.stage = 'done'; return say('Maaf kijiye, Google Maps nahi khul paaya.', { listen: false }); }
   M.on = true;
@@ -1475,8 +1622,8 @@ async function recipeFlow(alts, dish = '', dishHi = '') {
     if (S.stage === 'recipe' && K.videosShown) renderRecipe();
     return K.videos;
   });
-  await say(dish ? `Zaroor! ${cap(dish)} banana sikhata hoon. Bas ek pal, vidhi taiyaar kar raha hoon.` : 'Zaroor! Bas ek pal, vidhi taiyaar kar raha hoon.',
-    { listen: false, show: 'Ji zaroor, vidhi taiyaar kar raha hoon…' });
+  await say(dish ? `Zaroor! ${cap(dish)} banana sikhati hoon. Bas ek pal, vidhi taiyaar kar rahi hoon.` : 'Zaroor! Bas ek pal, vidhi taiyaar kar rahi hoon.',
+    { listen: false, show: 'Ji zaroor, vidhi taiyaar kar rahi hoon…' });
   const r = await p;
   if (S.stage !== 'searching' || S.task !== 'recipe') return;
   if (!r) return openSearch(q, `${dish || 'is'} ki vidhi`); // Claude did not answer (server down, or older server): YouTube still helps
@@ -1491,7 +1638,7 @@ async function recipeFlow(alts, dish = '', dishHi = '') {
   Voice.prefetch([stepSpeech(0)]);
   const time = r.minutes ? `Ise banane mein lagbhag ${r.minutes} minute lagte hain.` : '';
   const timeHi = r.minutes ? `इसे बनाने में लगभग ${r.minutes} मिनट लगते हैं।` : '';
-  return say(`${cap(K.dish)}. ${time} ${r.ingredients_say} Saaman taiyaar ho jaaye to 'aage' boliye, main pehla step bataunga.`,
+  return say(`${cap(K.dish)}. ${time} ${r.ingredients_say} Saaman taiyaar ho jaaye to 'aage' boliye, main pehla step bataungi.`,
     { show: `${cap(K.dish)}: pehle saaman dekh lijiye. Taiyaar ho to 'aage' boliye.`,
       speech: `${r.dish_hi}। ${timeHi} ${r.ingredients_say_hi} सामान तैयार हो जाए तो 'आगे' बोलिए, मैं पहला स्टेप बताऊँगा।` });
 }
@@ -1547,12 +1694,12 @@ async function recipeHear(u, alts) {
     if (r === 'stale') return;
     if (r?.say) return say(r.say, { speech: r.say_hi || null });
   }
-  return say("Maaf kijiye, theek se samajh nahi paaya. Agla step sunne ke liye 'aage' boliye, ya 'phir se'.");
+  return say("Maaf kijiye, theek se samajh nahi paayi. Agla step sunne ke liye 'aage' boliye, ya 'phir se'.");
 }
 async function recipeVideos() {
   K.videosShown = true; renderRecipe();
   if (!K.videos) {
-    say('Video dhoondh raha hoon, bas ek pal.', { listen: false });
+    say('Video dhoondh rahi hoon, bas ek pal.', { listen: false });
     await K.videosP;
     if (S.stage !== 'recipe') return;
     renderRecipe();
@@ -1605,7 +1752,7 @@ async function findVideos(query, kind, label, deity = null) {
   if (!AI.ready) return openSearch(query, label);
   S.stage = 'searching'; renderVideosLoading();
   const p = ai('videos', { query, kind }, 40000);
-  await say(`Achha, ${label}. Ek pal, achhe wale dhoondhta hoon.`, { listen: false, show: `${cap(label)} dhoondh raha hoon…` });
+  await say(`Achha, ${label}. Ek pal, achhe wale dhoondhti hoon.`, { listen: false, show: `${cap(label)} dhoondh rahi hoon…` });
   const r = await p;
   if (S.stage !== 'searching' || S.task !== 'music') return;
   if (!r?.videos?.length) return openSearch(query, label);
@@ -1635,12 +1782,12 @@ function openYt(url) {
 async function playVideo(v, done) {
   if (!v) return;
   if (done) { S.stage = 'done'; renderVideos(v); histAdd({ kind: 'music', title: cap(V.label), sub: 'YouTube', say: `${V.label} sunaao` }); }
-  await say('YouTube khol raha hoon. Wapas aana ho to mujhe dabaiye.', { listen: false });
+  await say('YouTube khol rahi hoon. Wapas aana ho to mujhe dabaiye.', { listen: false });
   openYt(Md.ytWatch(v.id));
 }
 async function openSearch(query, label, keepStage = false) {
   if (!keepStage) { S.stage = 'done'; renderSuggest(); }
-  await say(`YouTube par ${label} khol raha hoon. Jo pasand aaye, us par dabaiye.`, { listen: false });
+  await say(`YouTube par ${label} khol rahi hoon. Jo pasand aaye, us par dabaiye.`, { listen: false });
   openYt(Md.ytSearch(query));
 }
 
@@ -1674,15 +1821,15 @@ function netGiveUp(line) {
 async function turnNetOn() {
   S.stage = 'netWait'; renderNetOff(true);
   if (!IS_NATIVE || !Shop?.netOn) {
-    await say('Phone ki settings mein Wi-Fi ya Mobile data chalu kijiye. Internet aate hi main aage badhunga.', { listen: false });
+    await say('Phone ki settings mein Wi-Fi ya Mobile data chalu kijiye. Internet aate hi main aage badhungi.', { listen: false });
     return watchNet(false);
   }
   const how = Shop.netOn();
   if (how === 'none') {
     return netGiveUp('Wi-Fi aur mobile data dono chalu hain, phir bhi internet nahi aa raha. Shayad signal kamzor hai. Thodi der baad phir koshish kijiye.');
   }
-  const line = how === 'wifi' ? 'Theek hai, main Wi-Fi chalu kar raha hoon.' : how === 'data' ? 'Theek hai, main mobile data chalu kar raha hoon.'
-    : `Internet ki settings khol raha hoon. ${how === 'panel:wifi' ? 'Wi-Fi' : 'Mobile data'} ke saamne wala button dabaiye.`;
+  const line = how === 'wifi' ? 'Theek hai, main Wi-Fi chalu kar rahi hoon.' : how === 'data' ? 'Theek hai, main mobile data chalu kar rahi hoon.'
+    : `Internet ki settings khol rahi hoon. ${how === 'panel:wifi' ? 'Wi-Fi' : 'Mobile data'} ke saamne wala button dabaiye.`;
   say(line, { listen: false });
   watchNet(false);
 }
@@ -1745,7 +1892,7 @@ async function sosSend() {
   const who = h.name || h.relation || 'unhe';
   S.stage = 'calling'; renderSos(true);
   const ringOk = IS_NATIVE && guideOn();
-  await say(`Theek hai. ${who} ko message likh raha hoon. WhatsApp mein neeche hare Send button ko aap dabaiye.`, { listen: false, show: `${who} ko message likh raha hoon…` });
+  await say(`Theek hai. ${who} ko message likh rahi hoon. WhatsApp mein neeche hare Send button ko aap dabaiye.`, { listen: false, show: `${who} ko message likh rahi hoon…` });
   const ok = Shop?.whatsapp ? Shop.whatsapp(h.number, sosText()) : !!window.open(RS.waLink(h.number, sosText()) || '', '_blank');
   if (!ok) { S.stage = 'sosConfirm'; return say('WhatsApp nahi khul paaya. Kya main 112 par call lagaoon?'); }
   Object.assign(E, { on: ringOk, ringed: false });
@@ -1776,7 +1923,7 @@ async function sos112() {
   S.stage = 'calling';
   Object.assign(C, { person: { name: '112 (Emergency)', number: '112', sos: true }, kind: 'voice', matches: [] });
   renderCallCard(true);
-  await say('Theek hai, 112 laga raha hoon. Phone ke app mein hara call button aap dabaiye.', { listen: false });
+  await say('Theek hai, 112 laga rahi hoon. Phone ke app mein hara call button aap dabaiye.', { listen: false });
   const ok = Shop?.dial ? Shop.dial('112') : !!window.open('tel:112', '_self');
   if (!ok) return say('Maaf kijiye, phone ka app nahi khul paaya. 1 1 2 par khud call kijiye.', { listen: false });
   C.on = !!Shop?.dial; C.ringed = false;
@@ -1813,10 +1960,10 @@ async function foodFlow(f) {
   S.queue = []; S.task = 'food'; S.fails = 0;
   if (!IS_NATIVE || !Shop?.food) {
     S.stage = 'done';
-    return say('Restaurant se khana mangwana Bas Bolo ki phone wali app mein hota hai. Wahan main Swiggy ya Zomato kholkar har button dikhata hoon.', { listen: false });
+    return say('Restaurant se khana mangwana Bas Bolo ki phone wali app mein hota hai. Wahan main Swiggy ya Zomato kholkar har button dikhati hoon.', { listen: false });
   }
   const apps = foodApps();
-  if (!apps.length) { S.stage = 'done'; return say('Is phone mein Swiggy ya Zomato nahi hai. Ghar mein kisi se ek daalwa lijiye, phir main madad karunga.', { listen: false }); }
+  if (!apps.length) { S.stage = 'done'; return say('Is phone mein Swiggy ya Zomato nahi hai. Ghar mein kisi se ek daalwa lijiye, phir main madad karungi.', { listen: false }); }
   if (!netOk()) return netOff(() => foodFlow(f));
   Object.assign(F, { app: f.app && apps.includes(f.app) ? f.app : apps[0], dish: f.dish || '', say: f.say || f.dish || '', phase: null, restos: [], pickDish: null, restName: '' });
   if (!F.dish) {
@@ -1841,8 +1988,8 @@ async function foodOpen() {
   S.stage = guide ? 'food' : 'done';
   renderFood();
   const other = foodApps().find(a => a !== F.app);
-  await say(`Ji zaroor. ${name} mein ${F.say} dhoondhta hoon.${guide && other ? ` ${FOOD_APPS[other]} se chahiye to '${FOOD_APPS[other]}' boliye.` : ''}`,
-    { listen: false, show: `${name} mein ${F.say} dhoondh raha hoon…` });
+  await say(`Ji zaroor. ${name} mein ${F.say} dhoondhti hoon.${guide && other ? ` ${FOOD_APPS[other]} se chahiye to '${FOOD_APPS[other]}' boliye.` : ''}`,
+    { listen: false, show: `${name} mein ${F.say} dhoondh rahi hoon…` });
   if (!Shop.food(F.app, F.dish)) { foodEnd(); S.stage = 'done'; return say(`Maaf kijiye, ${name} nahi khul paaya.`, { listen: false }); }
   if (!guide) { S.stage = 'done'; return; }
   clearTimeout(F.timer);
@@ -1856,14 +2003,14 @@ function foodEnd() {
 function onFoodScreen(scr) {
   if (scr.screen === 'secure') {
     ring('');
-    if (!F.said.secure) { F.said.secure = true; say('Is screen par main kuch nahi dekhta. PIN, OTP ya password sirf aap khud daaliye, kisi ko mat bataiye, mujhe bhi nahi.', { listen: false }); }
+    if (!F.said.secure) { F.said.secure = true; say('Is screen par main kuch nahi dekhti. PIN, OTP ya password sirf aap khud daaliye, kisi ko mat bataiye, mujhe bhi nahi.', { listen: false }); }
     return;
   }
   if (['menu', 'restos', 'search'].includes(scr.screen)) F.lastCart = scr.cart?.label || '';
   if (scr.screen === 'payment') return foodFinish('payment');
   if (scr.screen === 'login' && !F.said.login) {
     F.said.login = true; ring('');
-    return say(`${FOOD_APPS[F.app]} pehle aapka phone number maang raha hai. Number aur OTP aap khud daaliye, ya ghar mein kisi se madad lijiye. OTP main kabhi nahi padhta.`, { listen: false });
+    return say(`${FOOD_APPS[F.app]} pehle aapka phone number maang raha hai. Number aur OTP aap khud daaliye, ya ghar mein kisi se madad lijiye. OTP main kabhi nahi padhti.`, { listen: false });
   }
   if (scr.screen === 'replace') return foodReplace();
   if (scr.screen === 'custom') return foodCustom();
@@ -1992,7 +2139,7 @@ async function foodFinish(where, label = '') {
   const total = m ? ` Kul ${m[1].replace(/,/g, '')} rupaye.` : '';
   const lead = where === 'payment' ? 'Yahan payment ka kadam hai.'
     : `Ab aakhri kadam hai.${total} Neeche wala button dabane se order pakka hoga aur paise lagenge. Pehle pata aur daam dekh lijiye.`;
-  return say(`${lead} Payment aap khud chuniye, Cash on Delivery ya UPI. Main PIN ya OTP kabhi nahi poochunga. Wapas aane ke liye mujhe dabaiye.`,
+  return say(`${lead} Payment aap khud chuniye, Cash on Delivery ya UPI. Main PIN ya OTP kabhi nahi poochungi. Wapas aane ke liye mujhe dabaiye.`,
     { listen: false, show: 'Payment aap khud chuniye. PIN kabhi nahi.' });
 }
 function foodHear(u, alts) {
@@ -2014,7 +2161,7 @@ function foodHear(u, alts) {
     return say(`${F.restos[F.restPick].name} par dabaiye, peele gole ke andar.`);
   }
   if (F.phase === 'menu' && (second || u.type === 'no')) return foodNextDish();
-  if (u.type === 'did') { Shop.refresh(); return say('Achha, dekh raha hoon.'); }
+  if (u.type === 'did') { Shop.refresh(); return say('Achha, dekh rahi hoon.'); }
   return foodRepeat();
 }
 // "kahan hai?", "dikhao", "Mujhe dikhao", silence: the current step again, with the ring
@@ -2223,7 +2370,7 @@ function renderWant() {
   panel(`<div class="want"><span class="want-ic">${esc(c.emoji)}</span><b>${esc(cap(c.name))}</b><small>Kitne rupaye tak?</small><div class="chips">${chips.map(([t, b]) => `<button data-budget='${JSON.stringify(b)}'>${t.replace(/\d+/g, '₹$&')}</button>`).join('')}</div></div>`);
 }
 function renderSearching() {
-  panel(`<div class="searching"><p class="s-title"><i></i>${AI.ready ? 'Online dukaanon mein dekh raha hoon…' : 'Dukaanon mein dekh raha hoon…'}</p>
+  panel(`<div class="searching"><p class="s-title"><i></i>${AI.ready ? 'Online dukaanon mein dekh rahi hoon…' : 'Dukaanon mein dekh rahi hoon…'}</p>
     <div class="skel"><b></b><div><em></em><em></em><em></em><em></em></div></div>
     <div class="skel"><b></b><div><em></em><em></em><em></em><em></em></div></div>
     <div class="stores"><span>Dukaanein</span><span>Daam</span><span>Rating</span><span>Salah</span></div></div>`);
@@ -2277,7 +2424,7 @@ function renderShopTable() {
     <p class="hint">${S.options.filter(o => o !== best).map(o => `${esc(o.brand)} par ₹${o.price - best.price} zyada`).join(' · ')}</p>`);
 }
 function renderHandoff() {
-  panel(`<div class="handoff"><div><div class="app-ic">${esc(appName()[0].toLowerCase())}.</div><p>${esc(appName())} app khol raha hoon…</p></div></div>`);
+  panel(`<div class="handoff"><div><div class="app-ic">${esc(appName()[0].toLowerCase())}.</div><p>${esc(appName())} app khol rahi hoon…</p></div></div>`);
 }
 function renderDone() {
   if (S.task === 'call') {
@@ -2310,7 +2457,7 @@ function renderRecipe() {
   const steps = r.steps.map((s, i) => `<li class="${i < K.step ? 'done' : i === K.step ? 'now' : ''}"><span class="n">${i < K.step || done ? '<svg class="ic"><use href="#i-check"/></svg>' : i + 1}</span><span>${esc(s.show)}</span></li>`).join('');
   let vids = '';
   if (K.videosShown) {
-    vids = K.videos == null ? '<p class="opt-label vids-h">Video dhoondh raha hoon…</p><div class="skel vskel"><b></b><div><em></em><em></em></div></div>'
+    vids = K.videos == null ? '<p class="opt-label vids-h">Video dhoondh rahi hoon…</p><div class="skel vskel"><b></b><div><em></em><em></em></div></div>'
       : K.videos.length ? `<p class="opt-label vids-h">YouTube par video</p>${vidList(K.videos)}`
         : `<button class="yt-more" data-ytsearch="recipe">YouTube par dhoondhiye<svg class="ic"><use href="#i-arrow"/></svg></button>`;
   }
@@ -2333,7 +2480,7 @@ function renderRecipe() {
 
 /* bhajans and songs */
 function renderVideosLoading() {
-  panel(`<div class="searching"><p class="s-title"><i></i>${esc(cap(V.label || 'Video'))} dhoondh raha hoon…</p>
+  panel(`<div class="searching"><p class="s-title"><i></i>${esc(cap(V.label || 'Video'))} dhoondh rahi hoon…</p>
     <div class="skel vskel"><b></b><div><em></em><em></em></div></div><div class="skel vskel"><b></b><div><em></em><em></em></div></div><div class="skel vskel"><b></b><div><em></em><em></em></div></div></div>`);
 }
 function renderVideos(playing = null) {
@@ -2356,7 +2503,7 @@ function renderSongAsk() {
 function renderNetOff(waiting = false) {
   panel(`<div class="netoff"><span class="net-ic"><svg viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1.3" fill="currentColor" stroke="none"/><path class="x" d="M3 3l18 18"/></svg></span>
     <h3>${waiting ? 'Internet chalu ho raha hai…' : 'Internet band ya dheema hai'}</h3>
-    <p>${waiting ? 'Bas kuch second. Internet aate hi main aage badhunga.' : 'Wi-Fi ya Mobile data chalu karna hoga.'}</p>
+    <p>${waiting ? 'Bas kuch second. Internet aate hi main aage badhungi.' : 'Wi-Fi ya Mobile data chalu karna hoga.'}</p>
     ${waiting ? '<div class="net-wait"><i></i></div>' : `<div class="net-btns"><button class="go" data-net="on">Haan, chalu kar do</button><button data-net="no">Abhi nahi</button></div>`}</div>`);
 }
 
@@ -2575,11 +2722,11 @@ $('#kb').addEventListener('submit', (e) => {
 
 /* =================== start =================== */
 const GUIDE_LINES = [
-  "Theek hai, main 'Mujhe dikhao' button chalu karta hoon.",
+  "Theek hai, main 'Mujhe dikhao' button chalu karti hoon.",
   "Iske liye mujhe doosre apps ke upar dikhne ki ijazat chahiye. 'Ijazat dein' dabaiye.",
   "Ho gaya! Ab aap jis bhi page par hon, wahan 'Mujhe dikhao' ka peela button dikhega. Abhi us par dabaiye.",
   'Accha, aapko ek peele rang ka gola dikh raha hai? Uske andar wale button par dabaiye.',
-  'Haan haan, wahi! Us par dabaiye.', 'Main aapke liye likh deta hoon.',
+  'Haan haan, wahi! Us par dabaiye.', 'Main aapke liye likh deti hoon.',
 ];
 body.classList.add('idle');
 renderWelcome();
@@ -2600,8 +2747,8 @@ renderWelcome();
 }
 setStatus(idleStatus());
 caption('');
-Voice.prefetch([GREETING, 'Main sun raha hoon, aaram se boliye.', 'Theek hai, copy. Kitne rupaye tak ki dekhoon?',
-  'Ji zaroor, bas ek minute dijiye. Main dekh kar batata hoon ki kaun kaun si available hain.',
+Voice.prefetch([GREETING, 'Main sun rahi hoon, aaram se boliye.', 'Theek hai, copy. Kitne rupaye tak ki dekhoon?',
+  'Ji zaroor, bas ek minute dijiye. Main dekh kar batati hoon ki kaun kaun si available hain.',
   'Aapko upar search ka dabba dikh raha hai? Us par dabaiye.']);
 
 const tick = () => { const d = new Date(); $('#clock').textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };

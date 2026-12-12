@@ -94,6 +94,34 @@ export function parseDigits(alts) {
 export const spaced = (digits) => String(digits).split('').join(' ');
 export const pretty = (digits) => (digits.length > 5 ? `${digits.slice(0, 5)} ${digits.slice(5)}` : digits);
 
+/* =================== changing it later, by voice =================== */
+// "Mera naam galat hai", "umar badalni hai", "emergency number change karna hai", "Shreyank ka number badlo".
+// Needs a change word, so "Shreyank ko phone lagao" or "mera naam Kamla hai" never start an edit.
+const CHANGE = /\b(badal\w*|badl\w*|change|chenj|edit|update|sudhar\w*|sahi kar\w*|theek kar\w*|thik kar\w*|galat|ghalat)\b|बदल\w*|बदलो|चेंज|एडिट|अपडेट|सुधार\w*|ठीक कर\w*|सही कर\w*|ग़लत|गलत/i;
+const HELPER = /\b(emergency|emarjency|helper|madad wal\w*|ghar wal\w*|contact|sampark)\b|इमरजेंसी|हेल्पर|मदद वाल\S*|घर वाल\S*|कॉन्टैक्ट|संपर्क/i;
+/** -> 'name' | 'age' | 'helperName' | 'helperNumber' | 'helper' | 'any' | null. helperName: the saved helper's name, if any. */
+export function editIn(alts, helperName = '') {
+  const t = alts.map(a => `${a} ${normalize(a)}`).join(' ');
+  if (!CHANGE.test(t)) return null;
+  const hn = String(helperName || '').trim().toLowerCase();
+  const aboutHelper = HELPER.test(t) || (hn.length > 1 && t.toLowerCase().includes(hn));
+  const number = /\b(number|nambar|numbar)\b|नंबर|नम्बर/i.test(t);
+  const name = /\b(naam|nam|name)\b|नाम/i.test(t);
+  if (number) return 'helperNumber'; // the only number we keep is the helper's
+  if (aboutHelper) return name ? 'helperName' : 'helper';
+  if (name) return 'name';
+  if (/\b(umar|umr|umra|age|saal)\b|उम्र|उमर|आयु/i.test(t)) return 'age';
+  if (/\b(jaankari|jankari|profile|details|setting\w*)\b|जानकारी|प्रोफाइल|सेटिंग/i.test(t)) return 'any';
+  return null;
+}
+/** Change some fields of the saved profile; returns the new profile. */
+export function updateProfile(changes) {
+  const old = savedProfile() || { lang: 'hindi', done: true };
+  const p = { ...old, ...changes, helper: { ...(old.helper || {}), ...(changes.helper || {}) }, at: Date.now() };
+  save(p);
+  return p;
+}
+
 /* =================== the screens =================== */
 const PROFILE_KEY = 'bb.profile';
 export function savedProfile() {
@@ -190,14 +218,14 @@ export function runOnboarding(host, io) {
       setListening(false);
       if (g !== gen) return null;
       if (r.error) {
-        if (r.error === 'no-speech' && tries < 1) return ask('Main sun raha hoon. Aaram se boliye.', which, parse, readBack, g, tries + 1);
+        if (r.error === 'no-speech' && tries < 1) return ask('Main sun rahi hoon. Aaram se boliye.', which, parse, readBack, g, tries + 1);
         bubble(r.error === 'no-speech' ? 'Jab tayyar hon, mic dabaiye. Ya dabakar chuniye.' : 'Mic nahi chal raha. Dabakar ya likhkar bhariye.');
         return null;
       }
       const v = parse(r.alts);
       if (v == null) {
         if (tries >= 2) { await talk('Koi baat nahi, aap dabakar ya likhkar bhi bhar sakte hain.', g); return null; }
-        return ask('Maaf kijiye, theek se samajh nahi paaya. Ek baar phir boliye.', which, parse, readBack, g, tries + 1);
+        return ask('Maaf kijiye, theek se samajh nahi paayi. Ek baar phir boliye.', which, parse, readBack, g, tries + 1);
       }
       return v;
     }

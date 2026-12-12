@@ -79,7 +79,7 @@ final class ShopScreen {
             return s;
         }
         if ("zepto".equals(s.app)) s.readZepto(all, screenH); else s.readProducts(all, screenH);
-        s.readButtons(all);
+        s.readButtons(all, screenH);
         if (PAYMENT.matcher(text).find()) s.screen = "payment";
         // Blinkit's cart also lists "you might also like" products: its checkout bar decides
         else if (hasId(all, "cv_checkout_container") || hasId(all, "cl_cart_checkout")) s.screen = "cart";
@@ -221,7 +221,7 @@ final class ShopScreen {
         app = "zomato".equals(app) ? "zomato" : "swiggy";
         readRestos(all, screenH);
         readDishes(all, screenH);
-        readButtons(all);
+        readButtons(all, screenH);
         boolean replaceBtn = rects.containsKey("replace");
         // menus and results carry bank offers ("…with HDFC Credit Card"): payment words count only on other screens
         if (REPLACE.matcher(text).find() && replaceBtn) screen = "replace";
@@ -384,9 +384,10 @@ final class ShopScreen {
         return null;
     }
 
-    private void readButtons(List<AccessibilityNodeInfo> all) {
+    private void readButtons(List<AccessibilityNodeInfo> all, int screenH) {
         int i = 0;
         int addr = 0;
+        android.graphics.Rect br = new android.graphics.Rect();
         for (AccessibilityNodeInfo n : all) {
             if (!visible(n)) continue;
             // WhatsApp's call menu (Voice call / Video call) is a pop-up whose rows are not marked clickable
@@ -394,6 +395,10 @@ final class ShopScreen {
             if (!n.isClickable() && !menuRow) continue;
             String l = label(n, 60);
             String nid = id(n).toLowerCase(java.util.Locale.ROOT);
+            // WhatsApp's call buttons live in the top bar (and its pop-up menu just below it). A chat also shows old
+            // calls as messages ("Video call · No answer"), lower down: never ring those, tapping one calls back.
+            n.getBoundsInScreen(br);
+            boolean waTop = screenH <= 0 || br.top < screenH * 0.3;
             // WhatsApp's video button and the dialer's green button, by id too (the label changes with the phone's language)
             if (l.isEmpty() && (nid.contains("video_call") || nid.contains("voice_call") || nid.contains("call_button") || nid.equals("send"))) l = nid;
             if (l.isEmpty() || l.startsWith("\\u") || l.length() < 2) continue;
@@ -410,11 +415,11 @@ final class ShopScreen {
                 } catch (Exception ignored) { }
             } else if ("whatsapp".equals(app) && !rects.containsKey("send") && (l.matches("(?i)send|भेजें|भेजो") || nid.equals("send"))) {
                 key = "send"; // the person presses it: we never send a message for them
-            } else if ("whatsapp".equals(app) && !rects.containsKey("video") && (l.matches("(?i)video ?call|वीडियो कॉल") || nid.contains("video_call"))) {
+            } else if ("whatsapp".equals(app) && !rects.containsKey("video") && waTop && (l.matches("(?i)video ?call|वीडियो कॉल") || nid.contains("video_call"))) {
                 key = "video";
-            } else if ("whatsapp".equals(app) && !rects.containsKey("voice") && (l.matches("(?i)(voice|audio) call|वॉइस कॉल") || nid.contains("voice_call") || nid.contains("audio_call"))) {
+            } else if ("whatsapp".equals(app) && !rects.containsKey("voice") && waTop && (l.matches("(?i)(voice|audio) call|वॉइस कॉल") || nid.contains("voice_call") || nid.contains("audio_call"))) {
                 key = "voice";
-            } else if ("whatsapp".equals(app) && !rects.containsKey("callmenu") && l.matches("(?i)call|कॉल")) {
+            } else if ("whatsapp".equals(app) && !rects.containsKey("callmenu") && waTop && l.matches("(?i)call|कॉल")) {
                 key = "callmenu"; // newer WhatsApp: one call button that opens Voice call / Video call
             } else if (("swiggy".equals(app) || "zomato".equals(app)) && !rects.containsKey("additem") && ADD_ITEM.matcher(l).find()) {
                 key = "additem"; // the customise sheet's "Add item ₹269"
@@ -426,7 +431,16 @@ final class ShopScreen {
                 key = "dial";
             } else if ("maps".equals(app) && !rects.containsKey("start") && l.matches("(?i)(start|start navigation|navigate|शुरू करें|शुरू|आरंभ करें)")) {
                 key = "start";
-            } else if (!"whatsapp".equals(app) && !"maps".equals(app) && !rects.containsKey("proceed") && PROCEED.matcher(l).find() && !l.toLowerCase().contains("browsing")) {
+            } else if (!"whatsapp".equals(app) && !"maps".equals(app) && PROCEED.matcher(l).find() && !l.toLowerCase().contains("browsing")
+                    // a real button: short label, not a whole-screen container ("Navigate up Checkout Search … Shipment of 2 items")
+                    && l.length() <= 40 && (screenH <= 0 || br.height() < screenH * 0.2)
+                    // the checkout button sits at the bottom; the title bar ("Navigate up Checkout Search Share") is at the
+                    // top. Of all the matches, keep the lowest one on screen.
+                    && (!rects.containsKey("proceed") || br.top > rects.get("proceed").top)) {
+                if (rects.containsKey("proceed")) { // replace the higher match
+                    rects.remove("proceed");
+                    for (int k = buttons.size() - 1; k >= 0; k--) if ("proceed".equals(buttons.get(k).optString("key"))) buttons.remove(k);
+                }
                 key = "proceed";
             }
             if (key == null) key = "b" + i++;
