@@ -127,7 +127,7 @@ with sync_playwright() as p:
     hear('mujhe saree chahiye')
     check('copy, pen aur chai patti' in last(), 'honest about scope: ' + last())
     err('no-speech')
-    check('sun raha' in last(), 'silence: ' + last())
+    check('sun rahi' in last(), 'silence: ' + last())
     hear('hmm'); hear('um')
     check(page.locator('.cat').count() == 4, 'pictures after two misses: ' + last())
     tap('[data-cat="pen"]')
@@ -151,7 +151,7 @@ with sync_playwright() as p:
     hear('wapas')
     check('pehla hi kadam' in last(), 'back at first step: ' + last())
     hear('ruko')
-    check('ruk gaya' in last(), 'pause: ' + last())
+    check('ruk gayi' in last(), 'pause: ' + last())
 
     print('Flow 3: hand tremor — a double tap counts once')
     page.evaluate("const e = document.querySelector('#bzSearch'); e.click(); e.click();")

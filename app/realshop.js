@@ -83,6 +83,9 @@ export function asOption(p, need) {
     packText: /\b(pc|pcs|piece)\b/i.test(p.size || '') && size?.unit === 'g'
       ? `${packs} piece, lagbhag ${Math.round(size.amt * packs / 50) * 50} gram` // loose sabzi sold by the piece
       : packs > 1 ? `${sizeSay(p.size)} ke ${packs} packet` : sizeSay(p.size),
+    // the same facts for the English / Kannada line (app.js packT)
+    pack: /\b(pc|pcs|piece)\b/i.test(p.size || '') && size?.unit === 'g'
+      ? { kind: 'piece', packs, grams: Math.round(size.amt * packs / 50) * 50 } : { kind: packs > 1 ? 'multi' : 'one', packs },
   };
 }
 

@@ -58,7 +58,7 @@ const DICT = {
   swaad: 'स्वाद', syahi: 'स्याही', taaki: 'ताकि', tak: 'तक', tez: 'तेज़', thodi: 'थोड़ी', uske: 'उसके', wale: 'वाले',
   wali: 'वाली', woh: 'वो', yahin: 'यहीं', zaroorat: 'ज़रूरत', zyada: 'ज़्यादा',
   baad: 'बाद', badhiye: 'बढ़िए', brave: 'ब्रेव', chalti: 'चलती', der: 'देर', dukaanon: 'दुकानों', kam: 'कम', mile: 'मिले',
-  paaye: 'पाए', payment: 'पेमेंट', pehchaanne: 'पहचानने', sa: 'सा', service: 'सर्विस', settings: 'सेटिंग्स', dukaanein: 'दुकानें', karke: 'करके', khulengi: 'खुलेंगी', saste: 'सस्ते', mere: 'मेरे', hisaab: 'हिसाब', instamart: 'इंस्टामार्ट', gulaabi: 'गुलाबी', pal: 'पल', swiggy: 'स्विगी', kaunsa: 'कौनसा', lena: 'लेना', usi: 'उसी', di: 'दी', lage: 'लगे', dekhta: 'देखता', password: 'पासवर्ड', tomato: 'टोमैटो', desi: 'देसी', onion: 'अनियन', potato: 'पोटैटो', milk: 'मिल्क', fresh: 'फ्रेश', hybrid: 'हाइब्रिड', doosra: 'दूसरा', add: 'ऐड', view: 'व्यू', number: 'नंबर', asli: 'असली', chahta: 'चाहता', usme: 'उसमें', dikhana: 'दिखाना', aaiye: 'आइए', saamne: 'सामने', rahega: 'रहेगा', hare: 'हरे', list: 'लिस्ट', taiyaar: 'तैयार', doon: 'दूँ', bhejne: 'भेजने', send: 'सेंड', dabayenge: 'दबाएँगे', pata: 'पता', karein: 'करें', patte: 'पत्ते', kis: 'किस', bhasha: 'भाषा', karna: 'करना', chahenge: 'चाहेंगे', hindi: 'हिंदी', hinglish: 'हिंग्लिश', english: 'इंग्लिश', bulaaun: 'बुलाऊँ', dhanyavaad: 'धन्यवाद', umar: 'उमर', zaroori: 'ज़रूरी', chhodo: 'छोड़ो', keh: 'कह', saal: 'साल', atak: 'अटक', maangoon: 'माँगूँ', unka: 'उनका', ank: 'अंक', bol: 'बोल', shuru: 'शुरू', dabakar: 'दबाकर', chal: 'चल', likhkar: 'लिखकर', bhariye: 'भरिए', bhar: 'भर', sunne: 'सुनने', kahin: 'कहीं', parde: 'पर्दे', khaali: 'खाली', pachchees: 'पच्चीस', dhoondhta: 'ढूँढता', namoone: 'नमूने', piece: 'पीस', unhe: 'उन्हें', padhta: 'पढ़ता',soch: 'सोच', tab: 'तब', vikalp: 'विकल्प', contacts: 'कॉन्टैक्ट्स', dhoondhne: 'ढूँढने', agle: 'अगले', kaunse: 'कौनसे', teesra: 'तीसरा', hota: 'होता', dikhaunga: 'दिखाऊँगा', jaayegi: 'जाएगी', hara: 'हरा', raasta: 'रास्ता', dikhaun: 'दिखाऊँ', maps: 'मैप्स', ban: 'बन', start: 'स्टार्ट', batayega: 'बताएगा', kahan: 'कहाँ', jaana: 'जाना', jagah: 'जगह', india: 'इंडिया', gate: 'गेट', hospital: 'हॉस्पिटल', gaadi: 'गाड़ी', paidal: 'पैदल', metro: 'मेट्रो', bus: 'बस', helper: 'हेल्पर', lagaun: 'लगाऊँ', likha: 'लिखा',
+  paaye: 'पाए', payment: 'पेमेंट', pehchaanne: 'पहचानने', sa: 'सा', service: 'सर्विस', settings: 'सेटिंग्स', dukaanein: 'दुकानें', karke: 'करके', khulengi: 'खुलेंगी', saste: 'सस्ते', mere: 'मेरे', hisaab: 'हिसाब', instamart: 'इंस्टामार्ट', gulaabi: 'गुलाबी', pal: 'पल', swiggy: 'स्विगी', kaunsa: 'कौनसा', lena: 'लेना', usi: 'उसी', di: 'दी', lage: 'लगे', dekhta: 'देखता', password: 'पासवर्ड', tomato: 'टोमैटो', desi: 'देसी', onion: 'अनियन', potato: 'पोटैटो', milk: 'मिल्क', fresh: 'फ्रेश', hybrid: 'हाइब्रिड', doosra: 'दूसरा', add: 'ऐड', view: 'व्यू', number: 'नंबर', asli: 'असली', chahta: 'चाहता', usme: 'उसमें', dikhana: 'दिखाना', aaiye: 'आइए', saamne: 'सामने', rahega: 'रहेगा', hare: 'हरे', list: 'लिस्ट', taiyaar: 'तैयार', doon: 'दूँ', bhejne: 'भेजने', send: 'सेंड', dabayenge: 'दबाएँगे', pata: 'पता', karein: 'करें', patte: 'पत्ते', kis: 'किस', bhasha: 'भाषा', karna: 'करना', chahenge: 'चाहेंगे', hindi: 'हिंदी', hinglish: 'हिंग्लिश', english: 'इंग्लिश', kannada: 'कन्नड़', bulaaun: 'बुलाऊँ', dhanyavaad: 'धन्यवाद', umar: 'उमर', zaroori: 'ज़रूरी', chhodo: 'छोड़ो', keh: 'कह', saal: 'साल', atak: 'अटक', maangoon: 'माँगूँ', unka: 'उनका', ank: 'अंक', bol: 'बोल', shuru: 'शुरू', dabakar: 'दबाकर', chal: 'चल', likhkar: 'लिखकर', bhariye: 'भरिए', bhar: 'भर', sunne: 'सुनने', kahin: 'कहीं', parde: 'पर्दे', khaali: 'खाली', pachchees: 'पच्चीस', dhoondhta: 'ढूँढता', namoone: 'नमूने', piece: 'पीस', unhe: 'उन्हें', padhta: 'पढ़ता',soch: 'सोच', tab: 'तब', vikalp: 'विकल्प', contacts: 'कॉन्टैक्ट्स', dhoondhne: 'ढूँढने', agle: 'अगले', kaunse: 'कौनसे', teesra: 'तीसरा', hota: 'होता', dikhaunga: 'दिखाऊँगा', jaayegi: 'जाएगी', hara: 'हरा', raasta: 'रास्ता', dikhaun: 'दिखाऊँ', maps: 'मैप्स', ban: 'बन', start: 'स्टार्ट', batayega: 'बताएगा', kahan: 'कहाँ', jaana: 'जाना', jagah: 'जगह', india: 'इंडिया', gate: 'गेट', hospital: 'हॉस्पिटल', gaadi: 'गाड़ी', paidal: 'पैदल', metro: 'मेट्रो', bus: 'बस', helper: 'हेल्पर', lagaun: 'लगाऊँ', likha: 'लिखा',
   farak: 'फ़र्क', mangwaiye: 'मँगवाइए', milte: 'मिलते', pahunchati: 'पहुँचाती', sabzi: 'सब्ज़ी', teen: 'तीन', teeno: 'तीनों',
   dekhte: 'देखते', lenge: 'लेंगे', rehne: 'रहने', lete: 'लेते', chuniyega: 'चुनिएगा', baari: 'बारी', cheet: 'चीत', dhoondhiye: 'ढूँढिए', isme: 'इसमें', jaaye: 'जाए',
   time: 'टाइम', dabbe: 'डब्बे', kholoon: 'खोलूँ', taaza: 'ताज़ा', phal: 'फल',
@@ -87,6 +87,8 @@ const DICT = {
   galat: 'ग़लत', batani: 'बतानी', pichhli: 'पिछली', mitaani: 'मिटानी', mita: 'मिटा', kamla: 'कमला', rahul: 'राहुल', devi: 'देवी',
 };
 
+import * as I from './i18n.js';
+
 export const missing = new Set(); // words with no Devanagari yet (checked by the e2e test)
 
 // Phrases learnt at run time (product and option names from Claude, with their Devanagari form).
@@ -114,17 +116,30 @@ export function toDevanagari(text) {
     .replace(/\s+,/g, ',').replace(/,\s*([.?!])/g, '$1').replace(/\s+/g, ' ').trim();
 }
 
+/** What the voice reads: Hindi / Hinglish -> Devanagari for the Hindi voice; English and Kannada as written. */
+export function speechText(text) {
+  if (I.isHindi()) return toDevanagari(text);
+  return String(text).replace(/\(([^)]*)\)/g, ', $1,').replace(/["“”]|(?<!\p{L})['‘’]|['‘’](?!\p{L})/gu, '').replace(/\s+,/g, ',').replace(/,\s*([.?!])/g, '$1').replace(/\s+/g, ' ').trim();
+}
+// `spoken` is an exact Devanagari line for the Hindi voice; in English / Kannada we read the line itself
+const sourceOf = (text, spoken) => (I.isHindi() ? spoken || text : spoken && !/[\u0900-\u097F]/.test(spoken) ? spoken : text);
+
 /* ---------- device voice (fallback) ---------- */
 const synth = window.speechSynthesis;
-let deviceVoice = null;
+const deviceVoices = {}; // language prefix (hi / en / kn) -> voice
 function pickVoice() {
-  const hi = (synth ? synth.getVoices() : []).filter(v => /^hi/i.test(v.lang));
-  deviceVoice = hi.find(v => /natural|online|neural/i.test(v.name)) || hi.find(v => /google/i.test(v.name)) || hi[0] || null;
+  const all = synth ? synth.getVoices() : [];
+  for (const pre of ['hi', 'en', 'kn']) {
+    const vs = all.filter(v => new RegExp(`^${pre}`, 'i').test(v.lang));
+    const inIndia = vs.filter(v => /IN$/i.test(v.lang.replace('_', '-')));
+    const pool = inIndia.length ? inIndia : vs;
+    deviceVoices[pre] = pool.find(v => /natural|online|neural/i.test(v.name)) || pool.find(v => /google/i.test(v.name)) || pool[0] || null;
+  }
 }
 if (synth) { pickVoice(); synth.onvoiceschanged = pickVoice; }
 
 /* ---------- neural voice ---------- */
-const VOICE = 'swara';
+// swara = hi-IN, neerja = en-IN, sapna = kn-IN (api/tts.py)
 let neuralOff = window.BASBOLO_TTS === 'browser';
 let neuralFails = 0;
 const audio = new Audio();
@@ -150,14 +165,14 @@ export function chunks(dev) {
     return acc;
   }, [])));
 }
-const keyOf = (dev, rate) => `${pct(rate)}|${dev}`;
+const keyOf = (dev, rate) => `${I.ttsVoice()}|${pct(rate)}|${dev}`;
 
 function fetchClip(dev, rate) {
   const key = keyOf(dev, rate);
   if (clips.has(key)) return clips.get(key);
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 8000);
-  const p = fetch(`api/tts?v=${VOICE}&r=${pct(rate)}&t=${encodeURIComponent(dev)}`, { signal: ctl.signal })
+  const p = fetch(`api/tts?v=${I.ttsVoice()}&r=${pct(rate)}&t=${encodeURIComponent(dev)}`, { signal: ctl.signal })
     .then(r => {
       if (!r.ok || !(r.headers.get('content-type') || '').includes('audio')) throw new Error('tts ' + r.status);
       return r.blob();
@@ -172,7 +187,7 @@ function fetchClip(dev, rate) {
 // Warm up sentences we are about to need, so the first word plays without a wait.
 export function prefetch(texts, rate = 0.85) {
   if (neuralOff) return;
-  for (const t of texts) for (const c of chunks(toDevanagari(t))) fetchClip(c, rate).catch(() => {});
+  for (const t of texts) for (const c of chunks(speechText(t))) fetchClip(c, rate).catch(() => {});
 }
 
 // Must run inside a tap, so phones allow audio later on.
@@ -199,7 +214,7 @@ export function stop() {
 export function speak(text, rate = 0.85, spoken = null) {
   stop();
   const my = ++token;
-  const dev = toDevanagari(spoken || text);
+  const dev = speechText(sourceOf(text, spoken));
   return new Promise((resolve) => {
     let done = false;
     const finish = () => { if (done) return; done = true; if (finishCurrent === finish) finishCurrent = null; resolve(); };
@@ -246,8 +261,9 @@ function speakDevice(dev, rate, finish) {
   if (!synth) return finish();
   synth.cancel();
   const u = new SpeechSynthesisUtterance(dev);
-  u.lang = 'hi-IN'; u.rate = rate; u.pitch = 1;
-  if (deviceVoice) u.voice = deviceVoice;
+  u.lang = I.deviceLang(); u.rate = rate; u.pitch = 1;
+  const v = deviceVoices[u.lang.slice(0, 2)];
+  if (v) u.voice = v;
   const t = setTimeout(finish, 1500 + (dev.length * 110) / rate); // Chrome sometimes never fires onend
   u.onend = u.onerror = () => { clearTimeout(t); finish(); };
   synth.speak(u);

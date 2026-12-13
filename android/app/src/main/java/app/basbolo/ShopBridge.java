@@ -263,6 +263,13 @@ final class ShopBridge {
     @JavascriptInterface
     public void onboarded() { act.markOnboarded(); }
 
+    /** The language chosen in the app, for the words Android shows (notification, bubble, dialogs). */
+    @JavascriptInterface
+    public void setLang(String lang) {
+        Lang.set(act, lang);
+        BasBoloService.relabel(act);
+    }
+
     @JavascriptInterface
     public void openGuideSettings() {
         act.runOnUiThread(act::askForGuide);

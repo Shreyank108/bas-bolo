@@ -126,16 +126,18 @@ public class MainActivity extends Activity {
         if (!Settings.canDrawOverlays(this) && !prefs.getBoolean("askedOverlay", false)) {
             if (overlayDialog != null && overlayDialog.isShowing()) return;
             overlayDialog = new android.app.AlertDialog.Builder(this)
-                    .setTitle("Doosre apps ke upar dikhne ki ijazat")
-                    .setMessage("Taaki app chhota karne par bhi Bas Bolo ek gol button ki tarah screen par rahe, aur aap kisi bhi app mein bol sakein.\n\nAgli screen par 'Bas Bolo' ke saamne wala button on kijiye, phir wapas aaiye.")
-                    .setPositiveButton("Ijazat dein", (d, w) -> {
+                    .setTitle(Lang.t(this, "Doosre apps ke upar dikhne ki ijazat", "Permission to show over other apps", "ಬೇರೆ ಆ್ಯಪ್‌ಗಳ ಮೇಲೆ ಕಾಣಿಸಲು ಅನುಮತಿ"))
+                    .setMessage(Lang.t(this, "Taaki app chhota karne par bhi Bas Bolo ek gol button ki tarah screen par rahe, aur aap kisi bhi app mein bol sakein.\n\nAgli screen par 'Bas Bolo' ke saamne wala button on kijiye, phir wapas aaiye.",
+                            "So that Bas Bolo stays on the screen as a round button even when the app is minimised, and you can speak in any app.\n\nOn the next screen, turn on the switch next to 'Bas Bolo', then come back.",
+                            "ಆ್ಯಪ್ ಚಿಕ್ಕದಾಗಿಸಿದಾಗಲೂ Bas Bolo ಒಂದು ಗೋಲ ಬಟನ್ ಆಗಿ ಸ್ಕ್ರೀನ್ ಮೇಲೆ ಇರಲು, ಮತ್ತು ನೀವು ಯಾವುದೇ ಆ್ಯಪ್‌ನಲ್ಲಿ ಮಾತನಾಡಲು.\n\nಮುಂದಿನ ಸ್ಕ್ರೀನ್‌ನಲ್ಲಿ 'Bas Bolo' ಎದುರಿನ ಬಟನ್ ಆನ್ ಮಾಡಿ, ನಂತರ ಹಿಂದೆ ಬನ್ನಿ."))
+                    .setPositiveButton(Lang.t(this, "Ijazat dein", "Allow", "ಅನುಮತಿಸಿ"), (d, w) -> {
                         prefs.edit().putBoolean("askedOverlay", true).apply();
                         try {
                             startActivityForResult(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                                     Uri.parse("package:" + getPackageName())), REQ_OVERLAY);
                         } catch (RuntimeException e) { setupNext(); }
                     })
-                    .setNegativeButton("Abhi nahi", (d, w) -> { prefs.edit().putBoolean("askedOverlay", true).apply(); setupNext(); })
+                    .setNegativeButton(Lang.t(this, "Abhi nahi", "Not now", "ಈಗ ಬೇಡ"), (d, w) -> { prefs.edit().putBoolean("askedOverlay", true).apply(); setupNext(); })
                     .setCancelable(false)
                     .show();
             return;
@@ -162,15 +164,21 @@ public class MainActivity extends Activity {
         if (!BuildConfig.HAS_GUIDE) { onGuideServiceChanged(); return; } // lite: there is no ring service to switch on
         if (guideDialog != null && guideDialog.isShowing()) return;
         guideDialog = new android.app.AlertDialog.Builder(this)
-                .setTitle("Sahi button par peela gola dikhane ki ijazat")
-                .setMessage("Taaki main WhatsApp, phone, Google Maps, Blinkit aur Zepto mein sahi button par peela gola dikha sakoon aur daam padh kar suna sakoon.\n\n"
+                .setTitle(Lang.t(this, "Sahi button par peela gola dikhane ki ijazat", "Permission to show a yellow circle on the right button", "ಸರಿಯಾದ ಬಟನ್ ಮೇಲೆ ಹಳದಿ ವೃತ್ತ ತೋರಿಸಲು ಅನುಮತಿ"))
+                .setMessage(Lang.t(this, "Taaki main WhatsApp, phone, Google Maps, Blinkit aur Zepto mein sahi button par peela gola dikha sakoon aur daam padh kar suna sakoon.\n\n"
                         + "Main sirf in apps ki screen dekhti hoon. Aapki jagah kuch nahi dabati (sirf aapke kehne par internet chalu karti hoon), payment nahi karti, PIN ya OTP nahi padhti.\n\n"
-                        + "Agli screen par 'Bas Bolo: button dikhana' dhoondhiye (kabhi 'Downloaded apps' ke andar hota hai), use on kijiye, phir wapas aaiye.")
-                .setPositiveButton("Ijazat dein", (d, w) -> {
+                        + "Agli screen par 'Bas Bolo: button dikhana' dhoondhiye (kabhi 'Downloaded apps' ke andar hota hai), use on kijiye, phir wapas aaiye.",
+                        "So that I can show a yellow circle on the right button in WhatsApp, the phone, Google Maps, Blinkit and Zepto, and read the prices out to you.\n\n"
+                        + "I only look at these apps' screens. I never tap for you (I only turn the internet on when you ask), never pay, and never read a PIN or OTP.\n\n"
+                        + "On the next screen find 'Bas Bolo: button dikhana' (sometimes inside 'Downloaded apps'), turn it on, then come back.",
+                        "WhatsApp, ಫೋನ್, Google Maps, Blinkit ಮತ್ತು Zepto ನಲ್ಲಿ ಸರಿಯಾದ ಬಟನ್ ಮೇಲೆ ಹಳದಿ ವೃತ್ತ ತೋರಿಸಲು ಮತ್ತು ಬೆಲೆ ಓದಿ ಹೇಳಲು.\n\n"
+                        + "ನಾನು ಈ ಆ್ಯಪ್‌ಗಳ ಸ್ಕ್ರೀನ್ ಮಾತ್ರ ನೋಡುತ್ತೇನೆ. ನಿಮ್ಮ ಬದಲು ಏನನ್ನೂ ಒತ್ತುವುದಿಲ್ಲ (ನೀವು ಹೇಳಿದಾಗ ಮಾತ್ರ ಇಂಟರ್ನೆಟ್ ಆನ್ ಮಾಡುತ್ತೇನೆ), ಪೇಮೆಂಟ್ ಮಾಡುವುದಿಲ್ಲ, PIN ಅಥವಾ OTP ಓದುವುದಿಲ್ಲ.\n\n"
+                        + "ಮುಂದಿನ ಸ್ಕ್ರೀನ್‌ನಲ್ಲಿ 'Bas Bolo: button dikhana' ಹುಡುಕಿ (ಕೆಲವೊಮ್ಮೆ 'Downloaded apps' ಒಳಗೆ ಇರುತ್ತದೆ), ಅದನ್ನು ಆನ್ ಮಾಡಿ, ನಂತರ ಹಿಂದೆ ಬನ್ನಿ."))
+                .setPositiveButton(Lang.t(this, "Ijazat dein", "Allow", "ಅನುಮತಿಸಿ"), (d, w) -> {
                     try { startActivityForResult(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), REQ_GUIDE); }
                     catch (RuntimeException e) { setupNext(); }
                 })
-                .setNegativeButton("Abhi nahi", (d, w) -> { onGuideServiceChanged(); setupNext(); })
+                .setNegativeButton(Lang.t(this, "Abhi nahi", "Not now", "ಈಗ ಬೇಡ"), (d, w) -> { onGuideServiceChanged(); setupNext(); })
                 .setCancelable(false)
                 .show();
     }
@@ -186,18 +194,28 @@ public class MainActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT < 33 || restrictedHelpShown) return false;
         restrictedHelpShown = true;
         new android.app.AlertDialog.Builder(this)
-                .setTitle("Switch on nahi ho raha?")
-                .setMessage("Agar 'Bas Bolo: button dikhana' dabane par 'Restricted setting' likha aaya, to ek baar ye kijiye:\n\n"
+                .setTitle(Lang.t(this, "Switch on nahi ho raha?", "The switch will not turn on?", "ಸ್ವಿಚ್ ಆನ್ ಆಗುತ್ತಿಲ್ಲವೇ?"))
+                .setMessage(Lang.t(this, "Agar 'Bas Bolo: button dikhana' dabane par 'Restricted setting' likha aaya, to ek baar ye kijiye:\n\n"
                         + "1. Neeche 'App info kholein' dabaiye.\n"
                         + "2. Upar daayein kone mein teen bindu (⋮) dabaiye.\n"
                         + "3. 'Allow restricted settings' dabaiye (phone ka lock maang sakta hai).\n"
-                        + "4. Wapas aaiye aur 'Bas Bolo: button dikhana' on kijiye.")
-                .setPositiveButton("App info kholein", (d, w) -> {
+                        + "4. Wapas aaiye aur 'Bas Bolo: button dikhana' on kijiye.",
+                        "If tapping 'Bas Bolo: button dikhana' says 'Restricted setting', do this once:\n\n"
+                        + "1. Tap 'Open app info' below.\n"
+                        + "2. Tap the three dots (⋮) at the top right.\n"
+                        + "3. Tap 'Allow restricted settings' (the phone may ask for its lock).\n"
+                        + "4. Come back and turn on 'Bas Bolo: button dikhana'.",
+                        "'Bas Bolo: button dikhana' ಒತ್ತಿದಾಗ 'Restricted setting' ಎಂದು ಬಂದರೆ, ಒಮ್ಮೆ ಹೀಗೆ ಮಾಡಿ:\n\n"
+                        + "1. ಕೆಳಗಿನ 'App info ತೆರೆಯಿರಿ' ಒತ್ತಿ.\n"
+                        + "2. ಮೇಲೆ ಬಲ ಮೂಲೆಯ ಮೂರು ಚುಕ್ಕೆ (⋮) ಒತ್ತಿ.\n"
+                        + "3. 'Allow restricted settings' ಒತ್ತಿ (ಫೋನ್ ಲಾಕ್ ಕೇಳಬಹುದು).\n"
+                        + "4. ಹಿಂದೆ ಬಂದು 'Bas Bolo: button dikhana' ಆನ್ ಮಾಡಿ."))
+                .setPositiveButton(Lang.t(this, "App info kholein", "Open app info", "App info ತೆರೆಯಿರಿ"), (d, w) -> {
                     try {
                         startActivityForResult(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + getPackageName())), REQ_RESTRICTED);
                     } catch (RuntimeException e) { setupNext(); }
                 })
-                .setNegativeButton("Abhi nahi", (d, w) -> setupNext())
+                .setNegativeButton(Lang.t(this, "Abhi nahi", "Not now", "ಈಗ ಬೇಡ"), (d, w) -> setupNext())
                 .setCancelable(false)
                 .show();
         return true;

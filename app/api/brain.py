@@ -134,6 +134,34 @@ def _call(**kw):
         return client().messages.create(**kw)
 
 
+LANG_NAME = {'english': 'simple Indian English', 'kannada': 'simple everyday Kannada, in Kannada script'}
+
+
+def lang_note(req):
+    """The person chose English or Kannada in the app: every line they hear or read must be in it."""
+    lang = LANG_NAME.get(str(req.get('lang') or ''))
+    if not lang:
+        return ''
+    return (f'\n\nLANGUAGE: this person chose {lang}. Write every field meant to be shown or spoken '
+            f'(say, show, spec, strength, weakness, name_say, ingredients, ingredients_say, steps) in {lang}, not Hinglish, '
+            'and put the very same text in each *_hi field (no Devanagari). Keep the same polite, warm tone. '
+            'Keep topic, product, search_query and video_query as the schema describes.')
+
+
+def same_text(req, out):
+    """English / Kannada: the voice reads `say` itself; never hand it a Devanagari copy."""
+    if not LANG_NAME.get(str(req.get('lang') or '')) or not isinstance(out, dict):
+        return out
+    pairs = [('say', 'say_hi'), ('ingredients_say', 'ingredients_say_hi'), ('dish', 'dish_hi'), ('product', 'product_hi'), ('topic', 'topic_hi')]
+    for a, b in pairs:
+        if a in out and b in out and out.get(a):
+            out[b] = out[a]
+    for st in out.get('steps') or []:
+        if isinstance(st, dict) and st.get('say'):
+            st['say_hi'] = st['say']
+    return out
+
+
 def turn(req):
     context = {
         'stage': req.get('stage'),
@@ -148,12 +176,15 @@ def turn(req):
         max_tokens=4000,
         system=PERSONA,
         output_config={'effort': 'low', 'format': {'type': 'json_schema', 'schema': TURN_SCHEMA}},
-        messages=[{'role': 'user', 'content': TURN_GUIDE + '\n\nContext:\n' + json.dumps(context, ensure_ascii=False)}],
+        messages=[{'role': 'user', 'content': TURN_GUIDE + '\n\nContext:\n' + json.dumps(context, ensure_ascii=False) + lang_note(req)}],
     )
     if resp.stop_reason == 'refusal':
-        return {'intent': 'outOfScope', 'say': 'Maaf kijiye, is baat mein main madad nahi kar sakta.', 'say_hi': 'माफ़ कीजिए, इस बात में मैं मदद नहीं कर सकता।'}
+        sorry = {'english': 'Sorry, I cannot help with this.', 'kannada': 'ಕ್ಷಮಿಸಿ, ಇದರಲ್ಲಿ ನಾನು ಸಹಾಯ ಮಾಡಲಾರೆ.'}.get(str(req.get('lang') or ''))
+        if sorry:
+            return {'intent': 'outOfScope', 'say': sorry, 'say_hi': sorry}
+        return {'intent': 'outOfScope', 'say': 'Maaf kijiye, is baat mein main madad nahi kar sakti.', 'say_hi': 'माफ़ कीजिए, इस बात में मैं मदद नहीं कर सकती।'}
     text = next(b.text for b in resp.content if b.type == 'text')
-    return json.loads(text)
+    return same_text(req, json.loads(text))
 
 
 def search(req):
@@ -165,7 +196,7 @@ def search(req):
               'Search the web for 2 or 3 real products they can buy online in India today (Amazon.in, Flipkart, JioMart, '
               'BigBasket and similar), within the budget if possible, from different brands so the choice is meaningful. '
               'Prefer well-rated, widely available items. Use typical current prices in rupees. '
-              'Then call report_options once. Write spec, strength, weakness and name_say in simple Hinglish.')
+              'Then call report_options once. Write spec, strength, weakness and name_say in simple Hinglish.' + lang_note(req))
     messages = [{'role': 'user', 'content': prompt}]
     tools = [{'type': 'web_search_20260209', 'name': 'web_search', 'max_uses': 3,
               'user_location': {'type': 'approximate', 'country': 'IN'}}, SEARCH_TOOL]
@@ -230,7 +261,7 @@ def recipe(req):
     dish = str(req.get('dish') or '')[:80]
     prompt = ('Teach this home recipe the way a patient grandchild would teach it in the kitchen: simple Indian home style, '
               'ingredients found in an Indian kitchen, steps in order, each step one action with the time or the sign to look for. '
-              f'They said: {json.dumps(heard, ensure_ascii=False)}. Dish (if already known): "{dish}". Return the JSON.')
+              f'They said: {json.dumps(heard, ensure_ascii=False)}. Dish (if already known): "{dish}". Return the JSON.' + lang_note(req))
     resp = _call(model=MODEL, max_tokens=6000, system=PERSONA,
                  output_config={'effort': 'low', 'format': {'type': 'json_schema', 'schema': RECIPE_SCHEMA}},
                  messages=[{'role': 'user', 'content': prompt}])
@@ -238,7 +269,7 @@ def recipe(req):
         return {'found': False}
     out = json.loads(next(b.text for b in resp.content if b.type == 'text'))
     out['steps'] = out.get('steps', [])[:10]
-    return out
+    return same_text(req, out)
 
 
 VIDEO_TOOL = {

@@ -9,20 +9,25 @@ export const isCall = (alts) => alts.some(a => CALL_WORDS.test(String(a)));
 const FILLER = new Set(('ko se call kol kall video vidio voice audio phone fone karo kar karke do de dena karni karna karne hai hain ' +
   'lagao laga lagana lagado milao mila milana baat karao kara karwa karwao mujhe mujhko meri mera mere please zara jara whatsapp ' +
   'watsapp par pe pr ek abhi jaldi chahiye chahta chahti hoon hu na ji unko usko inko ' +
+  'my our to the a an please now me him her with can you i want make give dial ring talk speak nanna nanage avarige avanige maadi kare kaal ' +
   'को से कॉल काल वीडियो वॉइस ऑडियो फोन फ़ोन करो कर करके दो दे देना करनी करना करने है हैं लगाओ लगा लगाना मिलाओ मिला मिलाना बात कराओ ' +
-  'करा करवाओ मुझे मुझको मेरी मेरा मेरे ज़रा जरा व्हाट्सएप व्हाट्सऐप पर पे एक अभी जल्दी चाहिए हूं हूँ ना जी उनको उसको इनको').split(' '));
+  'करा करवाओ मुझे मुझको मेरी मेरा मेरे ज़रा जरा व्हाट्सएप व्हाट्सऐप पर पे एक अभी जल्दी चाहिए हूं हूँ ना जी उनको उसको इनको ಕರೆ ಮಾಡಿ ಮಾಡು ಮಾಡಬೇಕು ಫೋನ್ ವಿಡಿಯೋ ವೀಡಿಯೋ ಕಾಲ್ ನನ್ನ ನನಗೆ ಅವರಿಗೆ ದಯವಿಟ್ಟು ಈಗ ಜೊತೆ ಮಾತನಾಡಬೇಕು ವಾಟ್ಸಾಪ್').split(' '));
 
 const RELATIONS = [
   ['Beta', /^(beta|bete|betey|son|बेटा|बेटे)$/i], ['Beti', /^(beti|bitiya|daughter|बेटी|बिटिया)$/i],
-  ['Pota', /^(pota|pote|poti|nati|natin|grandson|पोता|पोते|पोती|नाती|नातिन)$/i],
-  ['Bahu', /^(bahu|बहू)$/], ['Papa', /^(papa|pitaji|पापा|पिताजी)$/i], ['Mummy', /^(mummy|mummy|maa|mammi|मम्मी|माँ|मां)$/i],
-  ['Bhai', /^(bhai|bhaiya|भाई|भैया)$/i], ['Behen', /^(behen|bahan|didi|बहन|दीदी)$/i],
+  ['Pota', /^(pota|pote|poti|nati|natin|grandson|granddaughter|पोता|पोते|पोती|नाती|नातिन)$/i],
+  ['Bahu', /^(bahu|बहू)$/], ['Papa', /^(papa|pitaji|dad|daddy|father|पापा|पिताजी)$/i], ['Mummy', /^(mummy|mummy|maa|mammi|mom|mother|मम्मी|माँ|मां)$/i],
+  ['Bhai', /^(bhai|bhaiya|brother|भाई|भैया)$/i], ['Behen', /^(behen|bahan|didi|sister|बहन|दीदी)$/i],
+  // Kannada, as said (script) and as i18n.js writes it in Latin letters
+  ['Pota', /^(mommaga\w*|ಮೊಮ್ಮಗ\S*)$/i], ['Beti', /^(magalu|magal[ai]ge|ಮಗಳು|ಮಗಳಿಗೆ)$/i], ['Beta', /^(maga|magane|magan[ai]ge|ಮಗ|ಮಗನೇ|ಮಗನಿಗೆ)$/i],
+  ['Bahu', /^(sose|sosege|ಸೊಸೆ\S*)$/i], ['Papa', /^(appa|appage|appanige|ಅಪ್ಪ\S*)$/i], ['Mummy', /^(amma|ammage|ammanige|ಅಮ್ಮ\S*)$/i],
+  ['Bhai', /^(anna|annage|tamma|tammanige|ಅಣ್ಣ\S*|ತಮ್ಮ\S*)$/i], ['Behen', /^(akka|akkage|tangi|tangige|ಅಕ್ಕ\S*|ತಂಗಿ\S*)$/i],
 ];
 
 /** -> { kind: 'video'|'voice', name: 'राहुल'|null, relation: 'Beta'|null } */
 export function parseCall(alts) {
   const all = alts.map(String);
-  const kind = all.some(a => /video|vidio|वीडियो/i.test(a)) ? 'video' : 'voice';
+  const kind = all.some(a => /video|vidio|वीडियो|ವಿಡಿಯ|ವೀಡಿಯ/i.test(a)) ? 'video' : 'voice';
   for (const a of all) {
     const words = a.replace(/[.,!?।]/g, ' ').split(/\s+/).filter(Boolean);
     let relation = null;

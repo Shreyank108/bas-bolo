@@ -91,11 +91,27 @@ public class BasBoloService extends Service {
         return START_NOT_STICKY;
     }
 
+    static String showMeText(android.content.Context c) {
+        return Lang.t(c, "👆  Screen dikhao", "👆  Show me", "👆  ತೋರಿಸಿ");
+    }
+
+    /** The language changed: new words on the notification and the pill, if the service is running. */
+    static void relabel(android.content.Context c) {
+        BasBoloService s = instance;
+        if (s == null) return;
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            try {
+                if (s.showMe != null) s.showMe.setText(showMeText(s));
+                s.getSystemService(NotificationManager.class).notify(NOTE_ID, s.note());
+            } catch (RuntimeException ignored) { /* stopping */ }
+        });
+    }
+
     private Notification note() {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL, "Bas Bolo saath hai", NotificationManager.IMPORTANCE_LOW);
-            ch.setDescription("App chhota karne par bhi Bas Bolo sun sake, iske liye");
+            NotificationChannel ch = new NotificationChannel(CHANNEL, Lang.t(this, "Bas Bolo saath hai", "Bas Bolo is with you", "Bas Bolo ಜೊತೆಗಿದೆ"), NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription(Lang.t(this, "App chhota karne par bhi Bas Bolo sun sake, iske liye", "So Bas Bolo can listen even when the app is minimised", "ಆ್ಯಪ್ ಚಿಕ್ಕದಾಗಿಸಿದಾಗಲೂ Bas Bolo ಕೇಳಲು"));
             ch.setShowBadge(false);
             nm.createNotificationChannel(ch);
         }
@@ -105,12 +121,12 @@ public class BasBoloService extends Service {
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, BasBoloService.class).setAction(ACTION_STOP), pf);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         return b.setSmallIcon(R.drawable.ic_stat_basbolo)
-                .setContentTitle("Bas Bolo aapke saath hai")
-                .setContentText("Kisi bhi app mein boliye. Gol button dabaiye.")
+                .setContentTitle(Lang.t(this, "Bas Bolo aapke saath hai", "Bas Bolo is with you", "Bas Bolo ನಿಮ್ಮ ಜೊತೆಗಿದೆ"))
+                .setContentText(Lang.t(this, "Kisi bhi app mein boliye. Gol button dabaiye.", "Speak in any app. Tap the round button.", "ಯಾವುದೇ ಆ್ಯಪ್‌ನಲ್ಲಿ ಮಾತನಾಡಿ. ಗೋಲ ಬಟನ್ ಒತ್ತಿ."))
                 .setContentIntent(open)
                 .setOngoing(true)
                 .setColor(Color.parseColor("#1F2A6B"))
-                .addAction(new Notification.Action.Builder(null, "Band karein", stop).build())
+                .addAction(new Notification.Action.Builder(null, Lang.t(this, "Band karein", "Turn off", "ನಿಲ್ಲಿಸಿ"), stop).build())
                 .build();
     }
 
@@ -185,8 +201,8 @@ public class BasBoloService extends Service {
 
     private void render() {
         String text = said;
-        if (listening) text = (text.isEmpty() ? "" : text + "\n") + "🎤 Sun rahi hoon… boliye";
-        else if (thinking) text = (text.isEmpty() ? "" : text + "\n") + "Soch rahi hoon…";
+        if (listening) text = (text.isEmpty() ? "" : text + "\n") + Lang.t(this, "🎤 Sun rahi hoon… boliye", "🎤 Listening… speak", "🎤 ಕೇಳುತ್ತಿದ್ದೇನೆ… ಹೇಳಿ");
+        else if (thinking) text = (text.isEmpty() ? "" : text + "\n") + Lang.t(this, "Soch rahi hoon…", "Thinking…", "ಯೋಚಿಸುತ್ತಿದ್ದೇನೆ…");
         if (!heard.isEmpty() && !listening) text = "“" + heard + "”\n" + text;
         caption.setText(text);
         caption.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
@@ -280,7 +296,7 @@ public class BasBoloService extends Service {
         caption.setOnClickListener(v -> openApp());
 
         showMe = new TextView(this);
-        showMe.setText("👆  Screen dikhao");
+        showMe.setText(showMeText(this));
         showMe.setTextColor(Color.parseColor("#161A3A"));
         showMe.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         showMe.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -291,7 +307,7 @@ public class BasBoloService extends Service {
         sbg.setCornerRadius(dp(26));
         showMe.setBackground(sbg);
         showMe.setElevation(dp(4));
-        showMe.setContentDescription("Screen dikhao: sahi button par peela gola");
+        showMe.setContentDescription(Lang.t(this, "Screen dikhao: sahi button par peela gola", "Show me: a yellow circle on the right button", "ತೋರಿಸಿ: ಸರಿಯಾದ ಬಟನ್ ಮೇಲೆ ಹಳದಿ ವೃತ್ತ"));
         showMe.setOnClickListener(v -> { MainActivity a = MainActivity.current; if (a != null) a.showMeFromBubble(); });
 
         box = new android.widget.LinearLayout(this);
@@ -312,7 +328,7 @@ public class BasBoloService extends Service {
         obg.setStroke(dp(3), Color.parseColor("#F2B705"));
         orb.setBackground(obg);
         orb.setElevation(dp(6));
-        orb.setContentDescription("Bas Bolo se boliye");
+        orb.setContentDescription(Lang.t(this, "Bas Bolo se boliye", "Talk to Bas Bolo", "Bas Bolo ಜೊತೆ ಮಾತನಾಡಿ"));
         android.widget.ImageView mark = new android.widget.ImageView(this);   // the app's speech-bubble mark
         mark.setImageResource(R.drawable.ic_orb_glyph);
         dot = mark;

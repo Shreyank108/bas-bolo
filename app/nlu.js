@@ -309,9 +309,9 @@ export function actionIn(alternatives, name) {
 }
 
 const PEOPLE = [
-  { id: 'raju', name: 'Raju', relation: 'pota', words: ['raju', 'pota', 'pote', 'grandson', 'राजू', 'पोता', 'पोते'] },
-  { id: 'meena', name: 'Meena', relation: 'beti', words: ['meena', 'mina', 'beti', 'daughter', 'मीना', 'बेटी'] },
-  { id: 'suresh', name: 'Suresh', relation: 'beta', words: ['suresh', 'beta', 'bete', 'son', 'सुरेश', 'बेटा', 'बेटे'] },
+  { id: 'raju', name: 'Raju', relation: 'pota', words: ['raju', 'pota', 'pote', 'grandson', 'राजू', 'पोता', 'पोते', 'raaju', 'ರಾಜು', 'mommaga', 'ಮೊಮ್ಮಗ'] },
+  { id: 'meena', name: 'Meena', relation: 'beti', words: ['meena', 'mina', 'beti', 'daughter', 'मीना', 'बेटी', 'meenaa', 'ಮೀನಾ', 'magalu', 'ಮಗಳು'] },
+  { id: 'suresh', name: 'Suresh', relation: 'beta', words: ['suresh', 'beta', 'bete', 'son', 'सुरेश', 'बेटा', 'बेटे', 'sureesh', 'ಸುರೇಶ್', 'maga', 'ಮಗ'] },
 ];
 export { PEOPLE };
 export function findPerson(alternatives) {

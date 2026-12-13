@@ -5,7 +5,7 @@ The same file runs in two places:
   * Vercel: as the Python serverless function at /api/tts (class `handler`).
   * Docker: as a tiny HTTP server (`python tts.py`), proxied by nginx at /api/tts.
 
-GET /api/tts?t=<text>&r=<rate %, -50..20>&v=<swara|madhur>  ->  audio/mpeg
+GET /api/tts?t=<text>&r=<rate %, -50..20>&v=<swara|madhur|neerja|sapna>  ->  audio/mpeg
 If this service is unreachable, the web app falls back to the device's own Hindi voice.
 """
 import asyncio
@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 import edge_tts
 
-VOICES = {'swara': 'hi-IN-SwaraNeural', 'madhur': 'hi-IN-MadhurNeural'}
+VOICES = {'swara': 'hi-IN-SwaraNeural', 'madhur': 'hi-IN-MadhurNeural', 'neerja': 'en-IN-NeerjaNeural', 'sapna': 'kn-IN-SapnaNeural'}
 CACHE_DIR = os.environ.get('TTS_CACHE', '/tmp/basbolo-tts')
 MAX_CHARS = 400
 
