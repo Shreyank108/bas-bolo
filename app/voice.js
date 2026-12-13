@@ -82,6 +82,9 @@ const DICT = {
   ghabraiye: 'घबराइए', lagaoon: 'लगाऊँ', emergency: 'इमरजेंसी', message: 'मैसेज', bhejoon: 'भेजूँ', chala: 'चला', jaayega: 'जाएगा',
   laga: 'लगा', paneer: 'पनीर', kaise: 'कैसे', banate: 'बनाते', sunaao: 'सुनाओ', shreyank: 'श्रेयांक',
   biryani: 'बिरयानी', mangwa: 'मंगवा', zomato: 'ज़ोमैटो', pizza: 'पिज़्ज़ा', karo: 'करो', item: 'आइटम', dish: 'डिश', restaurant: 'रेस्टोरेंट', restaurants: 'रेस्टोरेंट्स', hatana: 'हटाना', replace: 'रिप्लेस', khana: 'खाना', kholkar: 'खोलकर', har: 'हर', daalwa: 'डलवा', karunga: 'करूँगा', dosa: 'डोसा', thali: 'थाली', dikhe: 'दिखे', maang: 'मांग', see: 'सी', all: 'ऑल', dikhenge: 'दिखेंगे', menu: 'मेनू', yahi: 'यही', ungli: 'उंगली', khiskaiye: 'खिसकाइए', aaye: 'आए', size: 'साइज़', extra: 'एक्स्ट्रा', chuna: 'चुना', pada: 'पड़ा', naya: 'नया', padega: 'पड़ेगा', saved: 'सेव्ड', na: 'ना', pate: 'पते', apna: 'अपना', dhyan: 'ध्यान', daalna: 'डालना', chunenge: 'चुनेंगे', dabane: 'दबाने', pakka: 'पक्का', hoga: 'होगा', lagenge: 'लगेंगे', wahin: 'वहीं', aayega: 'आएगा', jaunga: 'जाऊँगा', chhota: 'छोटा', khula: 'खुला', khulega: 'खुलेगा', home: 'होम', agar: 'अगर', mithai: 'मिठाई', burger: 'बर्गर', momos: 'मोमोज़', idli: 'इडली', chowmein: 'चाउमीन', samosa: 'समोसा', khichdi: 'खिचड़ी', paratha: 'पराठा', sandwich: 'सैंडविच', cake: 'केक',
+  // profile page
+  jaankari: 'जानकारी', badalni: 'बदलनी', likhiye: 'लिखिए', reh: 'रह', rishta: 'रिश्ता', apni: 'अपनी', hue: 'हुए',
+  galat: 'ग़लत', batani: 'बतानी', pichhli: 'पिछली', mitaani: 'मिटानी', mita: 'मिटा', kamla: 'कमला', rahul: 'राहुल', devi: 'देवी',
 };
 
 export const missing = new Set(); // words with no Devanagari yet (checked by the e2e test)

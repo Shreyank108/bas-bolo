@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lite edition: no accessibility service, so Play Protect does not block installing the APK from WhatsApp.
+     See the comment on productFlavors in build.gradle.kts. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <service android:name=".GuideService" tools:node="remove" />
+    </application>
+</manifest>

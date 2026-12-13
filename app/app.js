@@ -11,6 +11,7 @@ import * as Maps from './maps.js';
 import * as Md from './media.js';
 import { runOnboarding, savedProfile } from './onboarding.js';
 import * as Ob from './onboarding.js';
+import * as Prof from './profile.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const body = document.body;
@@ -28,6 +29,8 @@ function applyProfile(p) {
   S.slow = ['60 – 70', '70 se zyada'].includes(p.age);
   body.classList.toggle('big', S.slow);
   S.lang = p.lang || 'hindi';
+  const pi = document.getElementById('profInit'); // the header button carries their initial
+  if (pi && nm) pi.textContent = [...nm][0].toUpperCase();
 }
 
 const S = {
@@ -341,10 +344,11 @@ async function handle(alts) {
   if (S.stage === 'editWhat') return editWhatHear(u, alts);
   if (S.stage === 'editVal') return editValHear(u, alts);
   if (S.stage === 'editConfirm') return editConfirmHear(u, alts);
-  // "mera naam galat hai", "emergency number badalna hai": never in the middle of an order or a call
+  // "mera naam galat hai", "emergency number badalna hai", "meri jaankari dikhao": never in the middle of an order or a call
   if (!['qty', 'budget', 'real', 'guide', 'food', 'foodWhat'].includes(S.stage) && !/^call|^sos|^map/.test(S.stage)) {
     const ed = Ob.editIn(alts, edHelper().name);
     if (ed) return startEdit(ed);
+    if (['idle', 'ask', 'done'].includes(S.stage) && Ob.profileIn(alts)) return openProfile();
   }
   if (S.permOpen) {
     if (u.type === 'yes') return allowPerm();
@@ -877,16 +881,16 @@ function armIdle() {
     if (S.stage === 'guide' && S.step === st && !S.hl && !S.permOpen) stuck();
   }, 9000);
 }
-// The person is stuck: switch on "Mujhe dikhao", or point at it.
+// The person is stuck: switch on "Screen dikhao", or point at it.
 function stuck() {
   S.helped++;
   if (!S.showMeOn) return activateShowMe();
-  if (!S.hl) { $('#showMe').classList.add('nudge'); return say("Koi baat nahi. 'Mujhe dikhao' wala peela button dabaiye, main dikhati hoon."); }
+  if (!S.hl) { $('#showMe').classList.add('nudge'); return say("Koi baat nahi. 'Screen dikhao' wala peela button dabaiye, main dikhati hoon."); }
   return say('Koi baat nahi. Peele gole ke andar wale button par dabaiye.', { rate: 0.7 });
 }
 async function activateShowMe() {
   S.permOpen = true;
-  await say("Theek hai, main 'Mujhe dikhao' button chalu karti hoon.", { listen: false });
+  await say("Theek hai, main 'Screen dikhao' button chalu karti hoon.", { listen: false });
   if (!S.permOpen) return;
   $('#permSwitch').classList.remove('on');
   $('#perm').hidden = false;
@@ -898,7 +902,7 @@ async function allowPerm() {
   await wait(450);
   $('#perm').hidden = true; S.permOpen = false; S.showMeOn = true;
   const b = $('#showMe'); b.hidden = false; b.classList.add('nudge');
-  say("Ho gaya! Ab aap jis bhi page par hon, wahan 'Mujhe dikhao' ka peela button dikhega. Abhi us par dabaiye.");
+  say("Ho gaya! Ab aap jis bhi page par hon, wahan 'Screen dikhao' ka peela button dikhega. Abhi us par dabaiye.");
 }
 function denyPerm() {
   interrupt();
@@ -935,14 +939,14 @@ function wrongTap() {
 // Rule 3: we stop before payment, and never look at a screen with a PIN/OTP/password box.
 // Without the app, the service, a shop app or internet, the sample shops (Jhatpat etc.) are the backup.
 const Shop = window.BasBoloShop || null;
-// The haldi ring in the other app. Remembered for "Mujhe dikhao"; data-guiding shows that button on the bubble.
+// The haldi ring in the other app. Remembered for "Screen dikhao"; data-guiding shows that button on the bubble.
 function ring(key) {
   S.ringKey = key || '';
   const on = !!key || R.on || C.on || M.on || E.on || F.on;
   if (on) body.dataset.guiding = '1'; else delete body.dataset.guiding;
   try { Shop?.ring?.(key || ''); } catch { /* app gone */ }
 }
-// "Mujhe dikhao" on the bubble: the ring again, and the step said again
+// "Screen dikhao" on the bubble: the ring again, and the step said again
 function showMeReal() {
   if (!(R.on || C.on || M.on || E.on || F.on)) return;
   interrupt();
@@ -969,6 +973,7 @@ function realReady() {
   try { st = JSON.parse(Shop.status()); } catch { /* old app */ }
   if (!Object.keys(APPS).some(a => st.apps?.[a])) return 'no';
   if (st.guide) return 'yes';
+  if (st.guideAvailable === false) return 'no'; // lite APK: no ring service, so the sample shops (never ask for it)
   return R.askedGuide ? 'no' : 'needGuide';
 }
 const sabziSpec = (item, qty) => ({
@@ -1590,6 +1595,7 @@ async function ensureGuide(where) {
   let st = {};
   try { st = JSON.parse(Shop.status()); } catch { /* old app */ }
   if (st.guide) return true;
+  if (st.guideAvailable === false) return false; // lite APK: spoken steps only, nothing to ask for
   if (R.askedGuide) return false;
   R.askedGuide = true;
   await say(`${where} mein sahi button par peela gola dikhane ke liye mujhe ek baar ijazat chahiye. Agli screen par 'Bas Bolo: button dikhana' chalu kijiye, phir wapas aaiye.`,
@@ -2164,7 +2170,7 @@ function foodHear(u, alts) {
   if (u.type === 'did') { Shop.refresh(); return say('Achha, dekh rahi hoon.'); }
   return foodRepeat();
 }
-// "kahan hai?", "dikhao", "Mujhe dikhao", silence: the current step again, with the ring
+// "kahan hai?", "dikhao", "Screen dikhao", silence: the current step again, with the ring
 function foodRepeat(prefix = 'Koi baat nahi.') {
   try { Shop.refresh(); } catch { /* app gone */ }
   if (S.ringKey) ring(S.ringKey);
@@ -2329,7 +2335,23 @@ function goHome() {
   return true;
 }
 const atHome = () => body.classList.contains('home') && ['idle', 'ask', 'done'].includes(S.stage) && S.mode !== 'app';
-window.__bbBack = () => (atHome() ? false : goHome()); // Android's back button: home first, then minimize
+// Android's back button: closes the profile page, then home, then minimizes
+window.__bbBack = () => (Prof.close() || (atHome() ? false : goHome()));
+
+// "Meri jaankari": the profile page (profile.js), over the home screen
+function openProfile() {
+  goHome();
+  $('#kb').hidden = true; // the typed-test bar sits above every screen: keep it off the profile page
+  Prof.open($('#screen'), {
+    listen: listenOnce,
+    speak: (t) => speak(t, 0.85),
+    stop: () => { stopListening(); Voice.stop(); body.classList.remove('speaking'); },
+    saved: (p) => { applyProfile(p); renderWelcome(); },
+    closed: () => { renderWelcome(); setStatus(idleStatus()); },
+    histCount: () => histList().length,
+    clearHist: () => { try { localStorage.removeItem(HIST_KEY); } catch { /* private mode */ } renderWelcome(); },
+  });
+}
 function renderSuggest() {
   panel(`<p class="opt-label">Jaise boliye, ya dabaiye</p>${flowCards(true)}`);
 }
@@ -2430,12 +2452,12 @@ function renderDone() {
   if (S.task === 'call') {
     return panel(`<div class="done-card"><div class="tick"><svg class="ic"><use href="#i-check"/></svg></div>
       <h3>Video call ho gayi!</h3><p>${esc(S.person.name)} (${esc(S.person.relation)}) se baat</p>
-      <div class="stats"><span>${S.selfTaps} kadam khud</span><span>Mujhe dikhao: ${S.helped}</span></div></div>`);
+      <div class="stats"><span>${S.selfTaps} kadam khud</span><span>Screen dikhao: ${S.helped}</span></div></div>`);
   }
   const o = S.chosen;
   panel(`<div class="done-card"><div class="tick"><svg class="ic"><use href="#i-check"/></svg></div>
     <h3>Order ke aakhri kadam tak!</h3><p>${o ? `${esc(o.title)} · ₹${o.price}` : ''}</p>
-    <div class="stats"><span>${S.selfTaps} kadam khud</span><span>Mujhe dikhao: ${S.helped}</span><span>PIN: kabhi nahi</span></div></div>`);
+    <div class="stats"><span>${S.selfTaps} kadam khud</span><span>Screen dikhao: ${S.helped}</span><span>PIN: kabhi nahi</span></div></div>`);
 }
 /* recipes */
 function renderRecipeLoading() {
@@ -2702,6 +2724,7 @@ function orbTap() {
 }
 $('#orb').addEventListener('click', orbTap);
 $('#homeBtn').addEventListener('click', goHome);
+$('#profBtn').addEventListener('click', () => { Voice.unlock(); openProfile(); });
 $('#floatOrb').addEventListener('click', () => (S.stage === 'done' ? closeApp() : orbTap()));
 $('#showMe').addEventListener('click', () => { interrupt(); showMeAction(); });
 $('#permAllow').addEventListener('click', allowPerm);
@@ -2722,9 +2745,9 @@ $('#kb').addEventListener('submit', (e) => {
 
 /* =================== start =================== */
 const GUIDE_LINES = [
-  "Theek hai, main 'Mujhe dikhao' button chalu karti hoon.",
+  "Theek hai, main 'Screen dikhao' button chalu karti hoon.",
   "Iske liye mujhe doosre apps ke upar dikhne ki ijazat chahiye. 'Ijazat dein' dabaiye.",
-  "Ho gaya! Ab aap jis bhi page par hon, wahan 'Mujhe dikhao' ka peela button dikhega. Abhi us par dabaiye.",
+  "Ho gaya! Ab aap jis bhi page par hon, wahan 'Screen dikhao' ka peela button dikhega. Abhi us par dabaiye.",
   'Accha, aapko ek peele rang ka gola dikh raha hai? Uske andar wale button par dabaiye.',
   'Haan haan, wahi! Us par dabaiye.', 'Main aapke liye likh deti hoon.',
 ];

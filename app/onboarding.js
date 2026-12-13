@@ -114,6 +114,12 @@ export function editIn(alts, helperName = '') {
   if (/\b(jaankari|jankari|profile|details|setting\w*)\b|जानकारी|प्रोफाइल|सेटिंग/i.test(t)) return 'any';
   return null;
 }
+/** "Meri jaankari dikhao", "profile kholo", "मेरी जानकारी": open the profile page. Not "tamatar ki jaankari". */
+export function profileIn(alts) {
+  const t = alts.map(a => `${a} ${normalize(a)}`).join(' ');
+  return /\b(profile|profail|setting\w*)\b|प्रोफाइल|प्रोफ़ाइल|सेटिंग/i.test(t)
+    || /\b(meri|apni|mera|apna)\s+(jaankari|jankari|details|detail|account)\b|(मेरी|अपनी|मेरा|अपना)\s+(जानकारी|डिटेल\S*|अकाउंट)/i.test(t);
+}
 /** Change some fields of the saved profile; returns the new profile. */
 export function updateProfile(changes) {
   const old = savedProfile() || { lang: 'hindi', done: true };
@@ -172,7 +178,7 @@ export function runOnboarding(host, io) {
         content = `<label class="onb-label" for="onbName">Aapka naam</label>
           <input id="onbName" class="onb-input" autocomplete="name" placeholder="Jaise: Kamla ji" value="${esc(P.name)}">
           <p class="onb-hint">Naam boliye, hum likh denge</p>
-          <p class="onb-label" id="ageL">Umar <span class="opt">(zaroori nahi)</span></p>
+          <p class="onb-label" id="ageL">Umar <span class="onb-opt">(zaroori nahi)</span></p>
           <div class="onb-chips grid" role="radiogroup" aria-labelledby="ageL">${AGES.map(a => `
             <button class="onb-chip tall${P.age === a ? ' sel' : ''}" role="radio" aria-checked="${P.age === a}" data-age="${a}">${a}</button>`).join('')}</div>
           <p class="onb-hint">Akshar bade, awaaz dheemi rakhne ke liye</p>

@@ -40,8 +40,8 @@ public class BasBoloService extends Service {
 
     private WindowManager wm;
     private TextView caption;                       // the navy card with what Bas Bolo said
-    private TextView showMe;                        // haldi "Mujhe dikhao" under it, while guiding in another app
-    private android.widget.LinearLayout box;        // caption + "Mujhe dikhao": its own window
+    private TextView showMe;                        // haldi "Screen dikhao" under it, while guiding in another app
+    private android.widget.LinearLayout box;        // caption + "Screen dikhao": its own window
     private FrameLayout orb;                        // the round button: its own window, so text never moves it
     private View dot;
     private WindowManager.LayoutParams lp, clp;     // orb, caption (both TOP|LEFT, in screen pixels)
@@ -211,7 +211,7 @@ public class BasBoloService extends Service {
         int sw = screenW(), sh = screenH(), m = margin(), size = orbSize();
         int maxW = Math.min(dp(290), sw - 2 * m);
         caption.setMaxWidth(maxW);
-        box.setGravity(onRight() ? Gravity.END : Gravity.START); // "Mujhe dikhao" lines up with the orb's side
+        box.setGravity(onRight() ? Gravity.END : Gravity.START); // "Screen dikhao" lines up with the orb's side
         box.measure(View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(sh, View.MeasureSpec.AT_MOST));
         int w = box.getMeasuredWidth(), h = box.getMeasuredHeight();
@@ -280,7 +280,7 @@ public class BasBoloService extends Service {
         caption.setOnClickListener(v -> openApp());
 
         showMe = new TextView(this);
-        showMe.setText("👆  Mujhe dikhao");
+        showMe.setText("👆  Screen dikhao");
         showMe.setTextColor(Color.parseColor("#161A3A"));
         showMe.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         showMe.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -291,7 +291,7 @@ public class BasBoloService extends Service {
         sbg.setCornerRadius(dp(26));
         showMe.setBackground(sbg);
         showMe.setElevation(dp(4));
-        showMe.setContentDescription("Mujhe dikhao: sahi button par peela gola");
+        showMe.setContentDescription("Screen dikhao: sahi button par peela gola");
         showMe.setOnClickListener(v -> { MainActivity a = MainActivity.current; if (a != null) a.showMeFromBubble(); });
 
         box = new android.widget.LinearLayout(this);

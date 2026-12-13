@@ -38,6 +38,7 @@ final class ShopBridge {
     }
 
     static boolean guideOn(MainActivity act) {
+        if (!BuildConfig.HAS_GUIDE) return false;
         if (GuideService.instance != null) return true;
         String on = Settings.Secure.getString(act.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         if (on == null) return false;
@@ -55,7 +56,7 @@ final class ShopBridge {
             JSONObject apps = new JSONObject().put("blinkit", installed(BLINKIT)).put("zepto", installed(ZEPTO))
                     .put("instamart", INSTAMART_SEARCH != null && installed(SWIGGY));
             JSONObject food = new JSONObject().put("swiggy", installed(SWIGGY)).put("zomato", installed(ZOMATO));
-            return new JSONObject().put("guide", guideOn(act)).put("apps", apps).put("food", food).put("whatsapp", installed(WHATSAPP)).toString();
+            return new JSONObject().put("guide", guideOn(act)).put("guideAvailable", BuildConfig.HAS_GUIDE).put("apps", apps).put("food", food).put("whatsapp", installed(WHATSAPP)).toString();
         } catch (Exception e) { return "{}"; }
     }
 

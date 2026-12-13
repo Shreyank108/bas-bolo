@@ -140,7 +140,7 @@ public class MainActivity extends Activity {
                     .show();
             return;
         }
-        if (!ShopBridge.guideOn(this) && !prefs.getBoolean("askedGuide", false)) {
+        if (BuildConfig.HAS_GUIDE && !ShopBridge.guideOn(this) && !prefs.getBoolean("askedGuide", false)) {
             prefs.edit().putBoolean("askedGuide", true).apply();
             askForGuide();
             return;
@@ -159,6 +159,7 @@ public class MainActivity extends Activity {
 
     /** Explains, then opens Android's Accessibility settings, where the person turns on "Bas Bolo: button dikhana". */
     void askForGuide() {
+        if (!BuildConfig.HAS_GUIDE) { onGuideServiceChanged(); return; } // lite: there is no ring service to switch on
         if (guideDialog != null && guideDialog.isShowing()) return;
         guideDialog = new android.app.AlertDialog.Builder(this)
                 .setTitle("Sahi button par peela gola dikhane ki ijazat")
@@ -174,9 +175,38 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /**
+     * Android 13+ greys out the accessibility switch of an app installed from a file (WhatsApp, Files, a browser):
+     * tapping it says "Restricted setting". The person has to allow it once in App info (⋮ → Allow restricted
+     * settings). A USB install is not restricted, which is why it never showed up there. They came back from the
+     * settings with the ring still off: explain that once per run and offer App info. True if the dialog is shown.
+     */
+    private boolean restrictedHelpShown;
+    private boolean maybeRestrictedHelp() {
+        if (android.os.Build.VERSION.SDK_INT < 33 || restrictedHelpShown) return false;
+        restrictedHelpShown = true;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Switch on nahi ho raha?")
+                .setMessage("Agar 'Bas Bolo: button dikhana' dabane par 'Restricted setting' likha aaya, to ek baar ye kijiye:\n\n"
+                        + "1. Neeche 'App info kholein' dabaiye.\n"
+                        + "2. Upar daayein kone mein teen bindu (⋮) dabaiye.\n"
+                        + "3. 'Allow restricted settings' dabaiye (phone ka lock maang sakta hai).\n"
+                        + "4. Wapas aaiye aur 'Bas Bolo: button dikhana' on kijiye.")
+                .setPositiveButton("App info kholein", (d, w) -> {
+                    try {
+                        startActivityForResult(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + getPackageName())), REQ_RESTRICTED);
+                    } catch (RuntimeException e) { setupNext(); }
+                })
+                .setNegativeButton("Abhi nahi", (d, w) -> setupNext())
+                .setCancelable(false)
+                .show();
+        return true;
+    }
+
     private android.app.AlertDialog guideDialog;
     private static final int REQ_GUIDE = 11;
     private static final int REQ_CONTACTS = 12;
+    private static final int REQ_RESTRICTED = 13;
 
     void askContacts() {
         if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -211,8 +241,17 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_SPEECH_POPUP) voice.onPopupResult(resultCode, data);
+        else if (requestCode == REQ_RESTRICTED) {
+            // back from App info: straight to the switch, now that it can be turned on
+            if (ShopBridge.guideOn(this)) { onGuideServiceChanged(); main.postDelayed(this::setupNext, 300); return; }
+            try { startActivityForResult(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), REQ_GUIDE); }
+            catch (RuntimeException e) { setupNext(); }
+        }
         else if (requestCode == REQ_OVERLAY || requestCode == REQ_BATTERY || requestCode == REQ_GUIDE) {
-            if (requestCode == REQ_GUIDE) onGuideServiceChanged();
+            if (requestCode == REQ_GUIDE) {
+                onGuideServiceChanged();
+                if (!ShopBridge.guideOn(this) && maybeRestrictedHelp()) return; // setupNext runs after that dialog
+            }
             main.postDelayed(this::setupNext, 300);
         }
     }
@@ -243,7 +282,7 @@ public class MainActivity extends Activity {
         else voice.cancelForBackground(); // no service: Android would cut the mic anyway
     }
 
-    /** From the bubble's "Mujhe dikhao": show the ring again and repeat the step. */
+    /** From the bubble's "Screen dikhao": show the ring again and repeat the step. */
     void showMeFromBubble() {
         toPage("window.__bbNative&&__bbNative.showMe&&__bbNative.showMe()");
     }
