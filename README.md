@@ -41,11 +41,19 @@ The same app also runs as an installable Android app (`android/`). It needs no C
 
 ```bash
 cd android
-./gradlew assembleDebug        # needs JDK 17+ and the Android SDK (Android Studio has both)
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleLiteRelease assembleFullRelease   # needs JDK 17+ and the Android SDK (Android Studio has both)
+adb install -r app/build/outputs/apk/full/release/app-full-release.apk
 ```
 
-On a Mac with Android Studio: `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"` first.
+On a Mac with Android Studio: `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"` and `export ANDROID_HOME=~/Library/Android/sdk` first.
+
+**Two editions, same code, same package:**
+- **Lite**: no accessibility service. This is the APK to share on WhatsApp or from the website: Play Protect blocks installing apps that declare an accessibility service when they come from a file. Lite uses the demo shops and spoken steps instead of the ring inside other apps.
+- **Full**: with the accessibility service (the yellow ring inside Blinkit, Zepto, WhatsApp, Maps). Install it over USB, or later through the Play Store. On Android 13+, the app explains how to turn on "Allow restricted settings" if the switch is greyed out.
+
+The release key is kept outside the repo: `BASBOLO_STORE_FILE`, `BASBOLO_STORE_PASSWORD`, `BASBOLO_KEY_ALIAS`, `BASBOLO_KEY_PASSWORD` in `~/.gradle/gradle.properties`. Without them, release builds use the debug key.
+
+**Meri jaankari** (profile page): the button on the home screen, or say "meri jaankari". It shows the name, age, language and helper, and each one can be changed by tapping or by voice. Nothing is saved until "Save karein" is pressed.
 
 How it works:
 - The web app in `app/` is packaged inside the APK unchanged and served from local storage, so the screens load with no network.
@@ -157,13 +165,29 @@ app/              web app (served by nginx)
   api/brain.py    Claude: understanding + web search for real products (Vercel function / Docker "api" container)
   manifest.webmanifest, icon*.png   install as an app
 android/          Android app: WebView around app/, native speech bridge (MainActivity, NativeVoice, bb-native.js),
-                  background service + floating bubble (BasBoloService), AwakeWebView
+                  background service + floating bubble (BasBoloService), AwakeWebView; flavors full / lite
+website/          product website (Three.js phone, GSAP + ScrollTrigger, Locomotive Scroll) with the Lite APK download
+  src/            main.js (scroll + motion), scene.js (WebGL), style.css   →  npm run build  →  assets/
+  downloads/      BasBolo-Lite.apk
+APP_FLOW.md       the full app flow, screen by screen (Hinglish)
 tests/
   brain.test.js, nlu.test.js   node --test tests/*.test.js
   e2e.py          the whole conversation in real Chrome with a scripted microphone
 api_server.py     Docker: one server for /api/tts and /api/brain
 docker-compose.yml, Dockerfile, api.Dockerfile, nginx.conf, .env.example
 ```
+
+## Website
+
+`website/` is a separate static site: the product page with the "Download Lite APK" button.
+
+```bash
+cd website
+npm install && npm run build   # bundles src/ into assets/
+npm run serve                  # http://localhost:8095
+```
+
+Deploy it as its own static project with `website` as the root directory (the web app's project uses `app` as its root, and the APK's `/api` calls go there, so keep that one as it is). Without WebGL, the page shows the screenshots instead of the 3D phone.
 
 ## Tests
 
