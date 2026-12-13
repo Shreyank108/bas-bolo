@@ -187,7 +187,7 @@ npm install && npm run build   # bundles src/ into assets/
 npm run serve                  # http://localhost:8095
 ```
 
-Deploy it as its own static project with `website` as the root directory (the web app's project uses `app` as its root, and the APK's `/api` calls go there, so keep that one as it is). Without WebGL, the page shows the screenshots instead of the 3D phone.
+`npm run build` also copies the site into `app/site/` ([publish.mjs](website/publish.mjs)). The Vercel project's root is `app`, so [app/vercel.json](app/vercel.json) routes **`/` to the website**, **`/app` to the web app**, and `/api/*` to the functions as before (the APK calls those). The APK leaves `site/` out of its assets. Without WebGL, the page shows the screenshots instead of the 3D phone.
 
 ## Tests
 

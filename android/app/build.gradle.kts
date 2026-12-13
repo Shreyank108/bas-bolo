@@ -71,14 +71,14 @@ android {
         buildConfig = true
     }
 
-    // The web app (../../app) is the UI. It is packaged as-is, without the server-side files.
+    // The web app (../../app) is the UI. It is packaged as-is, without the server-side files and without site/ (the website).
     sourceSets {
         getByName("main") {
             assets.srcDir("../../app")
         }
     }
     androidResources {
-        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~:<dir>api:!vercel.json:!requirements.txt"
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~:<dir>api:<dir>site:!vercel.json:!requirements.txt"
     }
 
     compileOptions {

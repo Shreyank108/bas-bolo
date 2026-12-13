@@ -1,6 +1,30 @@
 {
   "functions": {
-    "api/brain.py": { "maxDuration": 60 },
-    "api/tts.py": { "maxDuration": 30 }
-  }
+    "api/brain.py": {
+      "maxDuration": 60
+    },
+    "api/tts.py": {
+      "maxDuration": 30
+    }
+  },
+  "routes": [
+    {
+      "src": "/",
+      "dest": "/site/index.html"
+    },
+    {
+      "src": "/app/",
+      "status": 308,
+      "headers": {
+        "Location": "/app"
+      }
+    },
+    {
+      "src": "/app",
+      "dest": "/index.html"
+    },
+    {
+      "handle": "filesystem"
+    }
+  ]
 }

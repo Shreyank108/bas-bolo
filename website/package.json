@@ -2,9 +2,9 @@
   "name": "bas-bolo-website",
   "private": true,
   "version": "1.0.0",
-  "description": "Bas Bolo product website (static). Source in src/, built into assets/.",
+  "description": "Bas Bolo product website (static). Source in src/, built into assets/, copied to ../app/site/ for Vercel.",
   "scripts": {
-    "build": "esbuild src/main.js --bundle --minify --format=esm --target=es2020 --outfile=assets/app.js --loader:.svg=text",
+    "build": "esbuild src/main.js --bundle --minify --format=esm --target=es2020 --outfile=assets/app.js --loader:.svg=text && node publish.mjs",
     "dev": "esbuild src/main.js --bundle --format=esm --target=es2020 --outfile=assets/app.js --watch --sourcemap",
     "serve": "python3 -m http.server 8095"
   },
