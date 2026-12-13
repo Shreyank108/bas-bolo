@@ -1,0 +1,17 @@
+{
+  "name": "bas-bolo-website",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Bas Bolo product website (static). Source in src/, built into assets/.",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --format=esm --target=es2020 --outfile=assets/app.js --loader:.svg=text",
+    "dev": "esbuild src/main.js --bundle --format=esm --target=es2020 --outfile=assets/app.js --watch --sourcemap",
+    "serve": "python3 -m http.server 8095"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "gsap": "3.15.1",
+    "locomotive-scroll": "5.1.2",
+    "three": "0.187.0"
+  }
+}

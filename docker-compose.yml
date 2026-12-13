@@ -4,4 +4,18 @@ services:
     image: bas-bolo:latest
     ports:
       - "${PORT:-8080}:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  # natural Hindi voice + Claude understanding.
+  # ANTHROPIC_API_KEY is optional: put it in a .env file next to this one. Without it the app uses built-in rules.
+  # If this service is down, the app still works (device voice, built-in rules).
+  api:
+    build:
+      context: .
+      dockerfile: api.Dockerfile
+    image: bas-bolo-api:latest
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     restart: unless-stopped

@@ -1,5 +1,9 @@
 node_modules/
 .DS_Store
 test-shots/
+dist/
 __pycache__/
 *.pyc
+.env
+.env.*
+!.env.example

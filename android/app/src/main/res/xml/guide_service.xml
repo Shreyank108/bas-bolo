@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bas Bolo can see these apps only: Blinkit, Zepto, Swiggy (Instamart and food), Zomato, WhatsApp, Maps, Amazon, the phone dialer, and the
+     internet panel of Settings (only to switch Wi-Fi / mobile data on when the person asks). Never banking or payment apps. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewClicked|typeViewScrolled"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds|flagIncludeNotImportantViews|flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/guide_description"
+    android:notificationTimeout="150"
+    android:packageNames="com.grofers.customerapp,com.zeptoconsumerapp,in.swiggy.android,com.application.zomato,com.whatsapp,com.google.android.apps.maps,in.amazon.mShop.android.shopping,com.google.android.dialer,com.android.dialer,com.android.contacts,com.samsung.android.dialer,com.oplus.dialer,com.coloros.dialer,com.android.settings,com.oplus.wirelesssettings,com.coloros.wirelesssettings" />
