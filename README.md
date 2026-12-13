@@ -35,6 +35,40 @@ Bas Bolo speaks with **Swara**, a natural neural Hindi voice (`hi-IN-SwaraNeural
 Every sentence is turned into Devanagari before it is spoken ([app/voice.js](app/voice.js)), because Hindi voices read Roman Hinglish like English. The screen keeps the Roman text.
 If the voice service can't be reached, the app falls back to the best Hindi voice on the device.
 
+## Android app (APK)
+
+The same app also runs as an installable Android app (`android/`). It needs no Chrome and no https link, and it uses the phone's own Hindi speech services.
+
+```bash
+cd android
+./gradlew assembleLiteRelease assembleFullRelease   # needs JDK 17+ and the Android SDK (Android Studio has both)
+adb install -r app/build/outputs/apk/full/release/app-full-release.apk
+```
+
+On a Mac with Android Studio: `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"` and `export ANDROID_HOME=~/Library/Android/sdk` first.
+
+**Two editions, same code, same package:**
+- **Lite**: no accessibility service. This is the APK to share on WhatsApp or from the website: Play Protect blocks installing apps that declare an accessibility service when they come from a file. Lite uses the demo shops and spoken steps instead of the ring inside other apps.
+- **Full**: with the accessibility service (the yellow ring inside Blinkit, Zepto, WhatsApp, Maps). Install it over USB, or later through the Play Store. On Android 13+, the app explains how to turn on "Allow restricted settings" if the switch is greyed out.
+
+The release key is kept outside the repo: `BASBOLO_STORE_FILE`, `BASBOLO_STORE_PASSWORD`, `BASBOLO_KEY_ALIAS`, `BASBOLO_KEY_PASSWORD` in `~/.gradle/gradle.properties`. Without them, release builds use the debug key.
+
+**Meri jaankari** (profile page): the button on the home screen, or say "meri jaankari". It shows the name, age, language and helper, and each one can be changed by tapping or by voice. Nothing is saved until "Save karein" is pressed.
+
+How it works:
+- The web app in `app/` is packaged inside the APK unchanged and served from local storage, so the screens load with no network.
+- Android's WebView has no speech recognition. [`bb-native.js`](android/app/src/main/assets/bb-native.js) gives the page the same `SpeechRecognition` and `speechSynthesis` APIs, backed by Android's `SpeechRecognizer` (hi-IN) and `TextToSpeech` ([NativeVoice.java](android/app/src/main/java/app/basbolo/NativeVoice.java)).
+- Which recognizer: many phones default to Google's on-device engine, which hears nothing in Hindi without its offline Hindi pack (it returns empty results). Bas Bolo prefers the Google app's online recognizer, then "Speech Services by Google", then the phone's default. If someone clearly spoke twice and nothing came back, it switches to the next one, and finally to Google's own "speak now" popup.
+- The natural Swara voice and Claude still come from `/api/tts` and `/api/brain` on the deployed site (default `https://bas-bolo-app.vercel.app`; change it with `-PbasBoloOrigin=https://…`). Without the network, the app falls back to the phone's Hindi voice and the built-in rules.
+- **Works when minimized.** A foreground service of type microphone (with a "Bas Bolo aapke saath hai" notification and a "Band karein" button) keeps the mic allowed in the background. A floating bubble over other apps shows what Bas Bolo said: tap = talk, long press = open, drag = move. When the step-by-step guide starts, Bas Bolo comes back to the front by itself. While minimized, the WebView is kept "visible" ([AwakeWebView.java](android/app/src/main/java/app/basbolo/AwakeWebView.java)), because Android otherwise stops the page's timers and the conversation freezes halfway.
+- Permissions, asked once, in this order: microphone, notifications, display over other apps (explained in Hinglish first), and ignore battery optimisation, so phones that kill background apps (Xiaomi, Vivo, Oppo, Realme…) leave Bas Bolo running.
+- Back does not close a conversation halfway; it only moves the app to the background.
+- **Real Blinkit, with the yellow ring.** In the Android app, sabzi and the catalogue items are looked up in the real Blinkit app (if it is installed), not in the demo shops. An accessibility service ([GuideService.java](android/app/src/main/java/app/basbolo/GuideService.java), "Bas Bolo: button dikhana") reads Blinkit's screen ([ShopScreen.java](android/app/src/main/java/app/basbolo/ShopScreen.java)) and draws the pulsing ring ([RingView.java](android/app/src/main/java/app/basbolo/RingView.java)). Bas Bolo opens Blinkit on its search results, reads out the two cheapest matching products for the amount asked for (ads and things like ketchup are left out; [app/realshop.js](app/realshop.js)), and then rings ADD, then + until there are enough packs, then View cart. It stops at the cart. The person taps every button. The service only watches Blinkit, Zepto, Instamart and WhatsApp; it never taps, and on a screen with a password box it reads nothing and hides the ring.
+- **WhatsApp to the helper.** At the end, Bas Bolo offers to prepare the list for the helper from the welcome screens (`https://wa.me/91<number>?text=…`). WhatsApp opens with the text filled in; the person presses Send.
+- **Backup.** With no Blinkit app, no accessibility permission or no internet, the demo shops (Jhatpat, Turant, Pados ki Dukaan) and the made-up Bazaar app are used instead.
+- **One-time welcome** ([app/onboarding.js](app/onboarding.js)): 3 steps (language; name and age; who to ask for help and their WhatsApp number). Everything can be said, and each answer is read back ("Aapne Kamla kaha. Sahi hai?"). The answers are saved only on the phone. The other permissions (bubble, ring, battery) are asked only after the welcome.
+- Debugging on a phone: `adb logcat -s BasBolo` shows which recognizer is used, the mic level and what was heard.
+
 > **Why Chrome?** Bas Bolo uses the browser's Web Speech API (`hi-IN`). Speech recognition works in Chrome and Edge, not Firefox or Brave (Brave blocks Google's speech service; the app says so).
 > **Why localhost or https?** Browsers only allow the microphone on secure pages. On a phone, open the deployed https link, not `http://192.168.x.x`.
 > **No mic?** Tap ⌨ (top right) to type what you would say. That box is only for testing.
@@ -130,12 +164,30 @@ app/              web app (served by nginx)
   api/tts.py      voice service (Vercel function / Docker "api" container)
   api/brain.py    Claude: understanding + web search for real products (Vercel function / Docker "api" container)
   manifest.webmanifest, icon*.png   install as an app
+android/          Android app: WebView around app/, native speech bridge (MainActivity, NativeVoice, bb-native.js),
+                  background service + floating bubble (BasBoloService), AwakeWebView; flavors full / lite
+website/          product website (Three.js phone, GSAP + ScrollTrigger, Locomotive Scroll) with the Lite APK download
+  src/            main.js (scroll + motion), scene.js (WebGL), style.css   →  npm run build  →  assets/
+  downloads/      BasBolo-Lite.apk
+APP_FLOW.md       the full app flow, screen by screen (Hinglish)
 tests/
   brain.test.js, nlu.test.js   node --test tests/*.test.js
   e2e.py          the whole conversation in real Chrome with a scripted microphone
 api_server.py     Docker: one server for /api/tts and /api/brain
 docker-compose.yml, Dockerfile, api.Dockerfile, nginx.conf, .env.example
 ```
+
+## Website
+
+`website/` is a separate static site: the product page with the "Download Lite APK" button.
+
+```bash
+cd website
+npm install && npm run build   # bundles src/ into assets/
+npm run serve                  # http://localhost:8095
+```
+
+Deploy it as its own static project with `website` as the root directory (the web app's project uses `app` as its root, and the APK's `/api` calls go there, so keep that one as it is). Without WebGL, the page shows the screenshots instead of the 3D phone.
 
 ## Tests
 

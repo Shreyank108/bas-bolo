@@ -61,6 +61,7 @@ test('inside the other app: stuck, show me, "is it this one?"', () => {
   assert.equal(g('समझ नहीं आ रहा'), 'repeat');
   assert.equal(g('kahan hai'), 'stuck');
   assert.equal(g('mujhe dikhao'), 'show');
+  assert.equal(g('screen dikhao'), 'show');
   assert.equal(g('achha ye home ke neeche wala na'), 'confirmQ', '"na" here is a question, not "no"');
   assert.equal(g('haan kiya'), 'did');
   assert.equal(g('aap hi kar do'), 'doIt');

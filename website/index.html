@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bas Bolo — technology that adapts to people</title>
+  <meta name="description" content="Bas Bolo is a voice-first helper for Indian parents, grandparents and first-time phone users. Speak in Hindi, Hinglish or English; it understands, compares, shows you where to tap, and stops before payment.">
+  <meta name="theme-color" content="#121C3B">
+  <meta property="og:title" content="Bas Bolo — bas boliye, phone samjhega">
+  <meta property="og:description" content="A voice-first helper that lets Indian parents and grandparents get things done on their phone, just by speaking.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="img/og.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="img/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="img/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@500;600;700;800&family=Noto+Sans+Devanagari:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/app.css">
+  <link rel="preload" href="img/screens/home.webp" as="image">
+</head>
+<body class="is-loading">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <!-- loader: the five-bar voice wave from the logo -->
+  <div class="loader" id="loader" aria-hidden="true">
+    <div class="loader-wave"><i></i><i></i><i></i><i></i><i></i></div>
+    <p class="loader-word">Bas bolo<span class="loader-pct" id="loaderPct">0</span></p>
+  </div>
+
+  <!-- WebGL: the phone, the ring and the voice field. Shows through the sections marked data-gl -->
+  <canvas id="gl" aria-hidden="true"></canvas>
+  <div class="grain" aria-hidden="true"></div>
+  <div class="cursor" id="cursor" aria-hidden="true"></div>
+
+  <header class="nav" id="nav">
+    <a class="nav-brand" href="#top" aria-label="Bas Bolo, back to top"><img src="img/icon.svg" alt="" width="34" height="34"><span>Bas Bolo</span></a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#demo">Demo</a>
+      <a href="#team">Team</a>
+    </nav>
+    <a class="btn btn-sm btn-haldi" href="#download" data-magnet>Get the app</a>
+  </header>
+
+  <main id="main">
+    <!-- ============ 1. hero ============ -->
+    <section class="hero" id="top" data-gl="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="dot"></span>India Runs on Voice · Finale · Team VeinCoded</p>
+          <h1 class="hero-title" data-split>Bas bolo.</h1>
+          <p class="hero-lede" data-reveal>Technology that adapts to people,<br> not people to technology.</p>
+          <p class="hero-sub" data-reveal>A voice-first helper that lets Indian parents, grandparents and first-time users get things done on their phone, just by speaking. In Hindi, Hinglish or English.</p>
+          <div class="hero-cta" data-reveal>
+            <a class="btn btn-haldi btn-lg" href="downloads/BasBolo-Lite.apk" download data-magnet>
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+              <span>Download Lite APK<small>Android 7+ · 0.4 MB · v1.3.2</small></span>
+            </a>
+            <a class="btn btn-ghost btn-lg" href="https://bas-bolo-app.vercel.app/" target="_blank" rel="noopener" data-magnet>
+              <span>Try it in the browser</span>
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>
+            </a>
+          </div>
+          <p class="hero-trust" data-reveal><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1Z"/><path d="m9 12 2 2 4-4"/></svg>Never asks for a PIN or OTP. Never pays for you.</p>
+        </div>
+        <div class="hero-stage" id="heroStage">
+          <img class="gl-fallback" src="img/screens/home.webp" alt="Bas Bolo home screen: Namaste, Kamla ji, with tiles for sabzi, video call, emergency and recipes" width="390" height="844">
+          <p class="bubble bubble-a" aria-hidden="true">“Ek kilo tamatar chahiye”</p>
+          <p class="bubble bubble-b" aria-hidden="true">“Rahul ko video call karni hai”</p>
+        </div>
+      </div>
+      <div class="hero-foot">
+        <span class="scroll-cue"><i></i>Scroll</span>
+      </div>
+      <div class="marquee" aria-hidden="true">
+        <div class="marquee-track">
+          <span>Sabzi mangwaiye</span><b>·</b><span>बस बोलिए</span><b>·</b><span>Video call</span><b>·</b><span>Emergency message</span><b>·</b><span>Raasta batao</span><b>·</b><span>Bhajan sunaao</span><b>·</b><span>Paneer kaise banate hain?</span><b>·</b>
+          <span>Sabzi mangwaiye</span><b>·</b><span>बस बोलिए</span><b>·</b><span>Video call</span><b>·</b><span>Emergency message</span><b>·</b><span>Raasta batao</span><b>·</b><span>Bhajan sunaao</span><b>·</b><span>Paneer kaise banate hain?</span><b>·</b>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 2. problem ============ -->
+    <section class="problem paper" id="problem">
+      <div class="wrap">
+        <p class="kicker">The problem</p>
+        <h2 class="h2" data-split>In India, everything works by <em>bolna</em>. Apps still make you tap and type.</h2>
+        <div class="problem-grid">
+          <figure class="chat" aria-label="A chat that happens in Indian homes every day">
+            <figcaption>A chat that happens in Indian homes every day</figcaption>
+            <p class="msg in">Beta, is app mein tamatar kaise mangwate hain?</p>
+            <p class="msg in">Beta?? Jawab do.</p>
+            <p class="msg typing" aria-hidden="true"><i></i><i></i><i></i></p>
+            <p class="msg out">Mummy, meeting mein hoon. Shaam ko batata hoon.</p>
+            <p class="msg in last">Rehne do. Dukaan se le aati hoon.</p>
+          </figure>
+          <div class="stats">
+            <div class="stat">
+              <svg class="stat-ring" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54"/><circle class="arc" cx="60" cy="60" r="54" pathLength="100" style="--p:66"/></svg>
+              <b><span data-count="66">0</span>%</b>
+              <p>of elderly Indians find digital tools too confusing</p>
+            </div>
+            <div class="stat dark">
+              <svg class="stat-ring" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54"/><circle class="arc" cx="60" cy="60" r="54" pathLength="100" style="--p:51"/></svg>
+              <b><span data-count="51">0</span>%</b>
+              <p>avoid them altogether, out of fear of making a mistake</p>
+            </div>
+            <p class="stat-line">That hesitation is where voice comes in.</p>
+          </div>
+        </div>
+        <p class="source">Source: HelpAge India, 2025. The chat is an illustration.</p>
+      </div>
+    </section>
+
+    <!-- ============ 3. who ============ -->
+    <section class="who paper" id="who">
+      <div class="wrap">
+        <p class="kicker">Who it is for</p>
+        <h2 class="h2" data-split>Built for the hardest user, so it works for everyone.</h2>
+        <div class="who-grid">
+          <div class="who-item"><span class="orb orb-149"><b><span data-count="149">0</span>M</b></span><p>Indians aged 60+ in 2022, about 10.5% of India</p></div>
+          <div class="who-item"><span class="orb orb-347"><b><span data-count="347">0</span>M</b></span><p>expected by 2050, about 20.8% of India</p></div>
+          <div class="who-item"><span class="orb orb-50"><b>~<span data-count="50">0</span>M</b></span><p>with a smartphone today, our estimate at one in three</p></div>
+        </div>
+        <p class="source">Source: UNFPA India Ageing Report 2023. ~50M is our own estimate. Circles are sized by area.</p>
+      </div>
+    </section>
+
+    <!-- ============ 4. three rules ============ -->
+    <section class="rules paper" id="how">
+      <div class="wrap">
+        <p class="kicker">Our solution</p>
+        <h2 class="h2" data-split>One big mic button. Three honest rules.</h2>
+        <div class="rules-grid">
+          <article class="rule">
+            <span class="rule-badge do">We do</span>
+            <h3>What we can do, we do</h3>
+            <p>Understand the request, compare prices, fill the search.</p>
+          </article>
+          <article class="rule">
+            <span class="rule-badge guide">We guide</span>
+            <h3>Where we can’t, we walk with you</h3>
+            <p>One tap at a time. Stuck? <q>Screen dikhao</q> puts a yellow ring on the exact button.</p>
+          </article>
+          <article class="rule">
+            <span class="rule-badge stop">We stop</span>
+            <h3>Where we shouldn’t, we say so</h3>
+            <p>Before payment. Never a PIN or OTP. Never a tap for you.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 5. live demo (pinned, the phone does the talking) ============ -->
+    <section class="demo" id="demo" data-gl="demo">
+      <div class="demo-pin">
+        <div class="wrap demo-grid">
+          <div class="demo-copy">
+            <p class="kicker dark">Live demo</p>
+            <h2 class="demo-quote">“Mummy ko dedh kilo tamatar chahiye”</h2>
+            <ol class="steps" id="steps">
+              <li class="step" data-step="0"><span class="step-n">1</span><div><h3>She speaks</h3><p>In Hindi, Hinglish or English. One big mic, no typing.</p></div></li>
+              <li class="step" data-step="1"><span class="step-n">2</span><div><h3>It writes it down</h3><p><q>Aapki list: dedh kilo tamatar.</q> Nothing is acted on until it is clear.</p></div></li>
+              <li class="step" data-step="2"><span class="step-n">3</span><div><h3>It compares</h3><p>Three shops, cheapest first, prices shown as approximate.</p></div></li>
+              <li class="step" data-step="3"><span class="step-n">4</span><div><h3>It guides</h3><p><q>Samajh nahi aa raha</q> and a ring lands on the button.</p></div></li>
+              <li class="step" data-step="4"><span class="step-n">5</span><div><h3>It stops</h3><p>Right before payment. She pays her own way.</p></div></li>
+            </ol>
+            <div class="demo-progress" aria-hidden="true"><i id="demoBar"></i></div>
+          </div>
+          <div class="demo-stage" id="demoStage">
+            <img class="gl-fallback" src="img/screens/compare.webp" alt="Price check: Jhatpat cheapest at ₹30 for dedh kilo tamatar, then Turant and Pados ki Dukaan" width="390" height="844">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 6. onboarding ============ -->
+    <section class="onboard paper" id="onboarding">
+      <div class="wrap">
+        <p class="kicker">Onboarding</p>
+        <h2 class="h2" data-split>Set up in 3 steps, just by speaking.</h2>
+        <div class="phones">
+          <figure class="mock" data-scroll data-scroll-speed="0.04"><div class="mock-frame"><img src="img/screens/onb1.webp" alt="Step 1: choose a language, Hindi, Hinglish or English" loading="lazy" width="390" height="844"></div><figcaption><b>1</b> Language</figcaption></figure>
+          <figure class="mock" data-scroll data-scroll-speed="-0.02"><div class="mock-frame"><img src="img/screens/onb2.webp" alt="Step 2: name and age, said out loud and read back" loading="lazy" width="390" height="844"></div><figcaption><b>2</b> Name and age</figcaption></figure>
+          <figure class="mock" data-scroll data-scroll-speed="0.06"><div class="mock-frame"><img src="img/screens/onb3.webp" alt="Step 3: the family helper and their WhatsApp number" loading="lazy" width="390" height="844"></div><figcaption><b>3</b> Family helper</figcaption></figure>
+          <figure class="mock" data-scroll data-scroll-speed="-0.03"><div class="mock-frame"><img src="img/screens/profile.webp" alt="Meri jaankari: see and change name, age, language and the helper any time" loading="lazy" width="390" height="844"></div><figcaption><b>+</b> Change it any time</figcaption></figure>
+        </div>
+        <p class="onboard-note">Everything stays on the phone. The helper’s number is only used when she asks: a video call, or an emergency message that she sends herself.</p>
+      </div>
+    </section>
+
+    <!-- ============ 7. under the hood ============ -->
+    <section class="hood paper" id="hood">
+      <div class="wrap">
+        <p class="kicker">Under the hood</p>
+        <h2 class="h2" data-split>The APIs are just ears and a voice. The thinking is ours.</h2>
+        <div class="pipe">
+          <svg class="pipe-line" viewBox="0 0 1000 4" preserveAspectRatio="none" aria-hidden="true"><path d="M0 2H1000" pathLength="1"/></svg>
+          <article class="pipe-card api"><small>API</small><h3>Hears</h3><p>Speech-to-text gives us 5 guesses, not 1.</p></article>
+          <article class="pipe-card ours"><small>Ours</small><h3>Understands</h3><p>Hinglish rules and our own item dictionary pick the best guess: “dedh kilo tamatar”.</p></article>
+          <article class="pipe-card ours"><small>Ours</small><h3>Confirms</h3><p>Reads it back. Two misses, and picture buttons appear.</p></article>
+          <article class="pipe-card ours"><small>Ours</small><h3>Guides</h3><p>Compares shops, rings the right button, stops before payment.</p></article>
+          <article class="pipe-card api"><small>API</small><h3>Speaks</h3><p>Hindi neural voice, the phone’s own voice as backup.</p></article>
+        </div>
+        <p class="hood-note"><b>The AI model is only a backup.</b> Our rules handle the usual turns; AI steps in only when they aren’t sure. The key lives on our server, never in the app.</p>
+      </div>
+    </section>
+
+    <!-- ============ 8. download ============ -->
+    <section class="download" id="download" data-gl="download">
+      <div class="wrap download-grid">
+        <div class="download-copy">
+          <p class="kicker light">Install for Dadi</p>
+          <h2 class="h2 light big" data-split>Set it up once. She just speaks.</h2>
+          <a class="btn btn-haldi btn-xl" href="downloads/BasBolo-Lite.apk" download data-magnet>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+            <span>Download Bas Bolo Lite<small>APK · Android 7 and above · 0.4 MB · v1.3.2</small></span>
+          </a>
+          <ol class="install">
+            <li><b>1</b><span>Download the file on her Android phone, or send it to her on WhatsApp.</span></li>
+            <li><b>2</b><span>Open it. If asked, allow <q>Install unknown apps</q> for that app.</span></li>
+            <li><b>3</b><span>If Play Protect asks, tap <q>Scan app</q>, then <q>Install</q>.</span></li>
+            <li><b>4</b><span>Open Bas Bolo. Say the language, her name, and who to ask for help.</span></li>
+          </ol>
+          <div class="lite-note">
+            <p><b>What Lite does:</b> voice in Hindi, Hinglish and English, sabzi price check on sample shops, video call and emergency message through WhatsApp, routes on Google Maps, recipes and bhajans, step by step by voice.</p>
+            <p><b>What Lite leaves out:</b> the yellow ring inside other apps (WhatsApp, Blinkit, Maps). That needs an accessibility permission, and Android blocks such apps when they are installed from a file, so the Full version will come through the Play Store.</p>
+          </div>
+        </div>
+        <div class="download-stage" id="downloadStage">
+          <img class="gl-fallback" src="img/screens/profile.webp" alt="" width="390" height="844">
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 9. team ============ -->
+    <section class="team paper" id="team">
+      <div class="wrap">
+        <p class="kicker">Team VeinCoded</p>
+        <h2 class="h2" data-split>Built for our own Dadi and Mummy.</h2>
+        <div class="team-grid">
+          <article class="member"><span class="avatar av-haldi">A</span><div><h3>Ayushi Kumari</h3></div></article>
+          <article class="member"><span class="avatar av-navy">S</span><div><h3>Shreyank Agrawal</h3></div></article>
+        </div>
+        <p class="team-line"><b>Our users, personified:</b> a grandmother who couldn’t order on her own, and a mother who didn’t know where vegetables were cheaper.</p>
+        <div class="ask">
+          <div>
+            <p class="kicker">Our ask</p>
+            <p class="ask-text">Partners and mentors to take Bas Bolo to its first <em>30 families</em>.</p>
+          </div>
+          <ol class="road">
+            <li><b>Pilot</b><span>30 elders, 2 cities, 4 weeks</span></li>
+            <li><b>“Install for Dadi”</b><span>The young people who teach tech at home set it up</span></li>
+            <li><b>Senior clubs, RWAs, NGOs</b><span>Then more tasks and languages</span></li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ footer ============ -->
+    <footer class="foot navy">
+      <div class="wrap">
+        <div class="foot-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <p class="foot-big" data-split>Bas bolo.</p>
+        <p class="foot-tag">Kyunki bolne se sab hoga.</p>
+        <p class="foot-sub">Every age, every accent, every first tap. Built by voice with Wispr Flow, for the people India’s apps forgot.</p>
+        <div class="foot-row">
+          <a href="downloads/BasBolo-Lite.apk" download data-magnet>Download Lite APK</a>
+          <a href="https://bas-bolo-app.vercel.app/" target="_blank" rel="noopener" data-magnet>Web app</a>
+          <a href="#top" data-magnet>Back to top ↑</a>
+        </div>
+        <p class="foot-fine">© 2026 Team VeinCoded · Bas Bolo never asks for a PIN, OTP or password, and never pays on your behalf.</p>
+      </div>
+    </footer>
+  </main>
+
+  <script type="module" src="assets/app.js"></script>
+</body>
+</html>
